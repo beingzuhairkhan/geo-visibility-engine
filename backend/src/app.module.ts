@@ -18,6 +18,8 @@ import { ExportsModule } from './exports/exports.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { IndexBootstrapService } from './database/index-bootstrap.service';
+import { SecurityModule } from './security/security.module';
+import { RedisThrottlerStorage } from './security/redis-throttler.storage';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -71,7 +73,12 @@ const envSchema = z.object({
     MongooseModule.forRootAsync({ inject: [ConfigService], useFactory: (config: ConfigService) => ({ uri: config.get('DATABASE_URL') || config.getOrThrow('MONGODB_URI'), serverSelectionTimeoutMS: 8000 }) }),
     BullModule.forRootAsync({ imports: [ConfigModule], inject: [ConfigService], useFactory: (config: ConfigService) => ({ connection: { ...(config.get('REDIS_URL') ? { url: config.get('REDIS_URL') } : { host: config.get('REDIS_HOST'), port: config.get('REDIS_PORT'), username: config.get('REDIS_USERNAME') || undefined, password: config.get('REDIS_PASSWORD') || undefined, tls: config.get('REDIS_TLS') === 'true' ? {} : undefined }), maxRetriesPerRequest: null } }) }),
     ScheduleModule.forRoot(),
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),
+    ThrottlerModule.forRootAsync({
+      imports: [SecurityModule],
+      inject: [RedisThrottlerStorage],
+      useFactory: (storage: RedisThrottlerStorage) => ({ throttlers: [{ ttl: 60000, limit: 60, blockDuration: 60000 }], storage }),
+    }),
+    SecurityModule,
     DataSourcesModule,
     AuthModule,
     CollectionModule,
