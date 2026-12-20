@@ -7,5 +7,6 @@ import { VisibilityController } from './visibility.controller';
 import { VisibilityService } from './visibility.service';
 import { VisibilityProcessor } from './visibility.processor';
 import { GroqVisibilityAnswerProvider, VISIBILITY_ANSWER_PROVIDER } from './visibility.provider';
-@Module({ imports: [AuthModule, BullModule.registerQueue({ name: 'visibility-queue' }), MongooseModule.forFeature([{ name: BenchmarkQuestion.name, schema: BenchmarkQuestionSchema }, { name: VisibilityRun.name, schema: VisibilityRunSchema }, { name: VisibilityResult.name, schema: VisibilityResultSchema }])], controllers: [VisibilityController], providers: [VisibilityService, VisibilityProcessor, GroqVisibilityAnswerProvider, { provide: VISIBILITY_ANSWER_PROVIDER, useExisting: GroqVisibilityAnswerProvider }] })
+import { VisibilityScheduler } from './visibility.scheduler';
+@Module({ imports: [AuthModule, BullModule.registerQueue({ name: 'visibility-queue' }), MongooseModule.forFeature([{ name: BenchmarkQuestion.name, schema: BenchmarkQuestionSchema }, { name: VisibilityRun.name, schema: VisibilityRunSchema }, { name: VisibilityResult.name, schema: VisibilityResultSchema }])], controllers: [VisibilityController], providers: [VisibilityService, VisibilityProcessor, VisibilityScheduler, GroqVisibilityAnswerProvider, { provide: VISIBILITY_ANSWER_PROVIDER, useExisting: GroqVisibilityAnswerProvider }], exports: [VisibilityScheduler] })
 export class VisibilityModule {}

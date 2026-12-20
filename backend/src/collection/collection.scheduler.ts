@@ -11,15 +11,27 @@ export class CollectionScheduler implements OnModuleInit {
   private readonly logger = new Logger(CollectionScheduler.name);
   constructor(@InjectQueue('collection-queue') private queue: Queue, private config: ConfigService, private scheduler: SchedulerRegistry) {}
   onModuleInit() {
-    const job = CronJob.from({ cronTime: this.config.get<string>('COLLECTION_CRON') ?? '0 0 3 * * *', timeZone: this.config.get<string>('APP_TIMEZONE') ?? 'Asia/Kolkata', onTick: () => void this.collectDaily() });
-    this.scheduler.addCronJob('daily-public-collection', job); job.start();
+    this.configureSchedule(this.config.get<string>('COLLECTION_CRON') ?? '0 0 3 * * *', this.config.get<string>('APP_TIMEZONE') ?? 'Asia/Kolkata', true);
+  }
+  configureSchedule(cronExpression: string, timeZone: string, enabled: boolean) {
+    if (this.scheduler.doesExist('cron', 'daily-public-collection')) this.scheduler.deleteCronJob('daily-public-collection');
+    if (!enabled) return;
+    const job = CronJob.from({ cronTime: cronExpression, timeZone, onTick: () => void this.collectDaily().catch((error) => this.logger.error(`Scheduled collection failed: ${error instanceof Error ? error.message : 'unknown error'}`)) });
+    this.scheduler.addCronJob('daily-public-collection', job);
+    job.start();
   }
   async collectDaily() {
     const queryList = (this.config.get<string>('COLLECTION_QUERIES') ?? 'hair fall India\nhair growth serum India\nrosemary oil hair India').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 30);
     const timeZone = this.config.get<string>('APP_TIMEZONE') ?? 'Asia/Kolkata';
     const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const key = createHash('sha256').update(`scheduled-collection:${day}`).digest('hex').slice(0, 40);
-    try { const job = await this.queue.add('collect', { runId: key, queries: queryList, sources: ['serper'] }, { jobId: key, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false }); this.logger.log(`Scheduled collection queued for ${day}: ${job.id}`); }
-    catch (error) { this.logger.error(`Scheduled collection enqueue failed: ${error instanceof Error ? error.message : 'unknown error'}`); }
+    try {
+      const job = await this.queue.add('collect', { runId: key, queries: queryList, sources: ['serper'] }, { jobId: key, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
+      this.logger.log(`Scheduled collection queued for ${day}: ${job.id}`);
+      return { runId: key, jobId: job.id, status: await job.getState() };
+    } catch (error) {
+      this.logger.error(`Scheduled collection enqueue failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      throw error;
+    }
   }
 }

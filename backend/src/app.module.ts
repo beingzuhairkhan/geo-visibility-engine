@@ -20,6 +20,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { IndexBootstrapService } from './database/index-bootstrap.service';
 import { SecurityModule } from './security/security.module';
 import { RedisThrottlerStorage } from './security/redis-throttler.storage';
+import { SchedulingModule } from './scheduling/scheduling.module';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -88,6 +89,7 @@ const envSchema = z.object({
     ExportsModule,
     AnalyticsModule,
     CatalogModule,
+    SchedulingModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, IndexBootstrapService],

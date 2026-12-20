@@ -6,5 +6,6 @@ import { VisibilityResult, VisibilityResultSchema, VisibilityRun, VisibilityRunS
 import { ContentDraft, ContentDraftSchema } from '../content/content.schema';
 import { ExportsController } from './exports.controller';
 import { ExportsService } from './exports.service';
-@Module({ imports: [AuthModule, MongooseModule.forFeature([{ name: QuestionGroup.name, schema: QuestionGroupSchema }, { name: VisibilityRun.name, schema: VisibilityRunSchema }, { name: VisibilityResult.name, schema: VisibilityResultSchema }, { name: ContentDraft.name, schema: ContentDraftSchema }])], controllers: [ExportsController], providers: [ExportsService] })
+import { ExportsScheduler } from './exports.scheduler';
+@Module({ imports: [AuthModule, MongooseModule.forFeature([{ name: QuestionGroup.name, schema: QuestionGroupSchema }, { name: VisibilityRun.name, schema: VisibilityRunSchema }, { name: VisibilityResult.name, schema: VisibilityResultSchema }, { name: ContentDraft.name, schema: ContentDraftSchema }])], controllers: [ExportsController], providers: [ExportsService, ExportsScheduler], exports: [ExportsService, ExportsScheduler] })
 export class ExportsModule {}

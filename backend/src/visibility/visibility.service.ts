@@ -22,7 +22,12 @@ const QUESTIONS = [
 export class VisibilityService {
   constructor(@InjectModel(BenchmarkQuestion.name) private questions: Model<BenchmarkQuestionDocument>, @InjectModel(VisibilityRun.name) private runs: Model<VisibilityRunDocument>, @InjectModel(VisibilityResult.name) private results: Model<any>, @InjectQueue('visibility-queue') private queue: Queue, private config: ConfigService, @Inject(VISIBILITY_ANSWER_PROVIDER) private readonly provider: VisibilityAnswerProvider) {}
   async seedQuestionSet() { for (let i = 0; i < QUESTIONS.length; i++) await this.questions.updateOne({ questionId: `hair-care-v1-${i + 1}` }, { $setOnInsert: { questionId: `hair-care-v1-${i + 1}`, question: QUESTIONS[i], setVersion: 'hair-care-v1', enabled: true } }, { upsert: true }); }
-  async enqueue() { const runId = randomUUID(); const job = await this.queue.add('benchmark', { runId }, { jobId: runId, attempts: 1, removeOnComplete: { age: 604800, count: 500 }, removeOnFail: false }); return { runId, jobId: job.id, status: await job.getState(), provider: 'groq' }; }
+  async enqueue(runId = randomUUID()) {
+    const existing = await this.queue.getJob(runId);
+    if (existing) return { runId, jobId: existing.id, status: await existing.getState(), provider: this.provider.providerName, alreadyQueued: true };
+    const job = await this.queue.add('benchmark', { runId }, { jobId: runId, attempts: 1, removeOnComplete: { age: 604800, count: 500 }, removeOnFail: false });
+    return { runId, jobId: job.id, status: await job.getState(), provider: this.provider.providerName };
+  }
   async jobStatus(id: string) { const job = await this.queue.getJob(id); return job ? { jobId: job.id, status: await job.getState(), progress: job.progress, failedReason: job.failedReason, result: job.returnvalue } : null; }
   async run(runId: string) {
     await this.seedQuestionSet(); const questions = await this.questions.find({ setVersion: 'hair-care-v1', enabled: true }).sort({ questionId: 1 }).lean(); const model = this.config.get<string>('GROQ_MODEL') ?? 'llama-3.3-70b-versatile';
