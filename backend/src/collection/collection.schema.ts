@@ -1,7 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 import { workspaceScopePlugin } from '../auth/workspace-scope';
-@Schema({ timestamps: true })
+@Schema({ timestamps: true, suppressReservedKeysWarning: true })
 export class CollectionRun {
   @Prop({ required: true, index: true }) runId: string;
   @Prop({ required: true, index: true }) startedAt: Date;
