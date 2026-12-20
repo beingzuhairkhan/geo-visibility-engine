@@ -5,7 +5,8 @@ export class CollectionRun {
   @Prop({ required: true, unique: true, index: true }) runId: string;
   @Prop({ required: true, index: true }) startedAt: Date;
   @Prop() completedAt?: Date;
-  @Prop({ enum: ['RUNNING', 'COMPLETED', 'PARTIAL', 'FAILED'], default: 'RUNNING', index: true }) status: string;
+  @Prop({ enum: ['RUNNING', 'COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'], default: 'RUNNING', index: true }) status: string;
+  @Prop({ default: false, index: true }) cancelRequested: boolean;
   @Prop({ type: [String], default: [] }) queries: string[];
   @Prop({ type: [String], default: [] }) sourcesAttempted: string[];
   @Prop({ default: 0 }) recordsCollected: number;

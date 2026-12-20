@@ -31,11 +31,28 @@ export class CollectionService {
   }
   async getSignal(id: string) { return this.signals.findById(id).lean(); }
   async retryJob(jobId: string) { const job = await this.queue.getJob(jobId); if (!job) return null; const state = await job.getState(); if (state !== 'failed') return { jobId, status: state, retried: false }; await job.retry('failed'); return { jobId, status: 'waiting', retried: true }; }
+  async cancelJob(jobId: string) {
+    const job = await this.queue.getJob(jobId); if (!job) return null;
+    const state = await job.getState();
+    if (state === 'active') { await this.runs.updateOne({ runId: jobId }, { $set: { cancelRequested: true } }); return { jobId, status: 'cancelling' }; }
+    if (['waiting', 'delayed', 'paused', 'prioritized'].includes(state)) { await job.remove(); await this.runs.updateOne({ runId: jobId }, { $set: { status: 'CANCELLED', cancelRequested: false, completedAt: new Date() } }); return { jobId, status: 'cancelled' }; }
+    return { jobId, status: state, cancelled: false };
+  }
+  async resumeJob(jobId: string) {
+    const previous = await this.queue.getJob(jobId); if (!previous) return null;
+    const state = await previous.getState();
+    if (!['failed', 'completed'].includes(state)) return { jobId, status: state, resumed: false };
+    if (state === 'failed') { await previous.retry('failed'); await this.runs.updateOne({ runId: jobId }, { $set: { status: 'RUNNING', cancelRequested: false }, $unset: { completedAt: 1 } }); return { jobId, status: 'waiting', resumed: true }; }
+    const runId = `${jobId}-resume-${Date.now()}`;
+    const job = await this.queue.add('collect', { ...previous.data, runId }, { jobId: runId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
+    return { jobId: job.id, status: await job.getState(), resumed: true };
+  }
   async run(queries: string[], sources: string[], runId: string) {
     const startedAt = new Date();
     const run = await this.runs.findOneAndUpdate({ runId }, { $set: { startedAt, status: 'RUNNING', queries, sourcesAttempted: sources, errors: [], recordsCollected: 0, newRecords: 0, duplicateRecords: 0 } }, { upsert: true, new: true, setDefaultsOnInsert: true });
     let recordsCollected = 0, newRecords = 0, duplicateRecords = 0; const errors: string[] = [];
     for (const query of queries) {
+      if ((await this.runs.exists({ runId, cancelRequested: true }))) { await this.runs.updateOne({ runId }, { $set: { status: 'CANCELLED', completedAt: new Date(), cancelRequested: false, recordsCollected, newRecords, duplicateRecords, errors } }); return { runId, status: 'CANCELLED', recordsCollected, newRecords, duplicateRecords, errors }; }
       for (const source of sources) try {
         if (source === 'google_trends') {
           const points = await this.serpapi.trends(query);
@@ -85,6 +102,7 @@ export class CollectionService {
         }
       } catch (error: any) { errors.push(`${source}/${query}: ${error?.message ?? 'provider error'}`); }
     }
+    if (await this.runs.exists({ runId, cancelRequested: true })) { await this.runs.updateOne({ _id: run._id }, { $set: { status: 'CANCELLED', completedAt: new Date(), cancelRequested: false, recordsCollected, newRecords, duplicateRecords, errors } }); return { runId, status: 'CANCELLED', recordsCollected, newRecords, duplicateRecords, errors }; }
     const status = errors.length === 0 ? 'COMPLETED' : (recordsCollected > 0 ? 'PARTIAL' : 'FAILED');
     await this.runs.updateOne({ _id: run._id }, { $set: { status, completedAt: new Date(), recordsCollected, newRecords, duplicateRecords, errors } });
     if (status === 'FAILED') throw new Error(errors.join('; ') || 'All collection queries failed');

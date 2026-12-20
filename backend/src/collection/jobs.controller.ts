@@ -10,6 +10,8 @@ export class JobsController {
   @Get('jobs') jobs(@Query('page') page = '1', @Query('limit') limit = '25', @Query('state') state = 'active') { return this.collection.listJobs(Number(page), Number(limit), state); }
   @Get('jobs/:id') async job(@Param('id') id: string) { const value = await this.collection.jobStatus(id); if (!value) throw new NotFoundException('Job not found'); return value; }
   @Post('jobs/:id/retry') @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.ANALYST) async retry(@Param('id') id: string) { const value = await this.collection.retryJob(id); if (!value) throw new NotFoundException('Job not found'); return value; }
+  @Post('jobs/:id/cancel') @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.ANALYST) async cancel(@Param('id') id: string) { const value = await this.collection.cancelJob(id); if (!value) throw new NotFoundException('Job not found'); return value; }
+  @Post('jobs/:id/resume') @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.ANALYST) async resume(@Param('id') id: string) { const value = await this.collection.resumeJob(id); if (!value) throw new NotFoundException('Job not found'); return value; }
   @Get('pipeline/runs') runs(@Query('page') page = '1', @Query('limit') limit = '25') { return this.collection.listRuns(Number(page), Number(limit)); }
 }
 
