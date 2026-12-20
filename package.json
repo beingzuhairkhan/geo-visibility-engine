@@ -2,10 +2,14 @@
   "name": "pilgrim-geo-visibility-engine",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["backend", "frontend"],
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
   "dependencies": {
     "@nestjs/common": "^12.7.3",
-    "@nestjs/core": "^12.7.3"
+    "@nestjs/core": "^12.7.3",
+    "@nestjs/platform-express": "^12.7.3"
   },
   "scripts": {
     "dev:backend": "npm --workspace backend run start:dev",
