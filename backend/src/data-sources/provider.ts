@@ -2,6 +2,7 @@ export interface SearchOptions { limit?: number; country?: string; language?: st
 export interface NormalizedSourceResult {
   sourcePlatform: string;
   provider: string;
+  collectionMethod: string;
   sourceUrl: string;
   canonicalUrl: string;
   externalId?: string;

@@ -49,6 +49,14 @@ Planned structure: `backend/` for NestJS API and BullMQ worker, `frontend/` for 
 - Added `NEXT_PUBLIC_API_URL` to `.env.example`. Production refresh cookies use `Secure; SameSite=None`; deployment must still configure strict CORS and HTTPS.
 - Backend typecheck/build and frontend typecheck/build passed. These are compile checks only; login, cookies, collection, MongoDB and Redis were not exercised end-to-end.
 
+## Provider expansion and business-logic tests
+
+- Added SerpApi adapters for Google, Bing, YouTube search, Amazon product search, Google News tab results, and Instagram Popular keyword results. Adapter mappings use the provider's documented `organic_results`, `video_results`, `news_results`, and `popular_results` shapes. Google Trends time series is mapped to a separate trend-point structure rather than incorrectly persisted as a discussion.
+- Added an authenticated source status endpoint for the ten requested surfaces. It reports configuration presence, not live health. Reddit/Quora/Instagram via Serper remain indexed Google search only. YouTube results are search metadata without comments; Amazon results are product listings.
+- Collection accepts a source list and records provider separately from original source platform and collection method. Google and Bing results use the linked page's host as source platform, while SerpApi is retained as provider.
+- Added Jest tests for URL/content identity, provider response normalization/configuration handling, and share-of-voice denominator/counting rules. Backend typecheck, tests (3 suites, 9 tests), and build passed after provider additions. Tests mock provider responses and do not demonstrate live API access.
+- Latest dependency audit after adding Jest reports 52 findings (3 low, 32 moderate, 13 high, 4 critical) across the full tree; production-only audit reports 22 (9 moderate, 9 high, 4 critical). Transitive NestJS/Express, Next.js/PostCSS, Zod and queue packages are involved. No upgrades have yet been applied; major Nest/Next/Zod upgrades were marked breaking by npm's resolver.
+
 ## Work completed in the initial build slice
 
 - Added npm workspaces for `backend/` and `frontend/`, a local MongoDB/Redis Compose file, and an environment template with no credentials.

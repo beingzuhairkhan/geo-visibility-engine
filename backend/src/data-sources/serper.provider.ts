@@ -36,7 +36,7 @@ export class SerperIndexedSearchProvider implements DataProvider {
       const host = new URL(canonicalUrl).hostname.toLowerCase();
       const sourcePlatform = host.includes('reddit.com') ? 'reddit' : host.includes('quora.com') ? 'quora' : host.includes('instagram.com') ? 'instagram' : 'web';
       const date = typeof item.date === 'string' ? new Date(item.date) : undefined;
-      return [{ sourcePlatform, provider: this.provider, sourceUrl: item.link, canonicalUrl, title: item.title, snippet: typeof item.snippet === 'string' ? item.snippet : undefined, keyword: query, contentType: 'indexed_search_result' as const, publishedAt: date && !Number.isNaN(date.getTime()) ? date : undefined, metadata: { access: 'indexed_search_only', position: item.position } }];
+      return [{ sourcePlatform, provider: this.provider, collectionMethod: 'indexed_google_search', sourceUrl: item.link, canonicalUrl, title: item.title, snippet: typeof item.snippet === 'string' ? item.snippet : undefined, keyword: query, contentType: 'indexed_search_result' as const, publishedAt: date && !Number.isNaN(date.getTime()) ? date : undefined, metadata: { access: 'indexed_search_only', position: item.position } }];
     });
   }
 }

@@ -7,6 +7,7 @@ export class CollectionRun {
   @Prop() completedAt?: Date;
   @Prop({ enum: ['RUNNING', 'COMPLETED', 'PARTIAL', 'FAILED'], default: 'RUNNING', index: true }) status: string;
   @Prop({ type: [String], default: [] }) queries: string[];
+  @Prop({ type: [String], default: [] }) sourcesAttempted: string[];
   @Prop({ default: 0 }) recordsCollected: number;
   @Prop({ default: 0 }) newRecords: number;
   @Prop({ default: 0 }) duplicateRecords: number;

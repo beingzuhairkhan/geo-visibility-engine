@@ -9,23 +9,24 @@ import { CollectedSignal, CollectedSignalDocument } from './collected-signal.sch
 import { contentHash, stableSignalKey } from './identity';
 import { CollectionRun, CollectionRunDocument } from './collection.schema';
 import { SerperIndexedSearchProvider } from '../data-sources/serper.provider';
+import { SerpApiProvider, SerpSurface } from '../data-sources/serpapi.provider';
 
 @Injectable()
 export class CollectionService {
-  constructor(@InjectModel(CollectedSignal.name) private signals: Model<CollectedSignalDocument>, @InjectModel(CollectionRun.name) private runs: Model<CollectionRunDocument>, private serper: SerperIndexedSearchProvider, @InjectQueue('collection-queue') private queue: Queue) {}
-  async enqueue(queries: string[], idempotencyKey?: string) {
+  constructor(@InjectModel(CollectedSignal.name) private signals: Model<CollectedSignalDocument>, @InjectModel(CollectionRun.name) private runs: Model<CollectionRunDocument>, private serper: SerperIndexedSearchProvider, private serpapi: SerpApiProvider, @InjectQueue('collection-queue') private queue: Queue) {}
+  async enqueue(queries: string[], sources: string[], idempotencyKey?: string) {
     const runId = idempotencyKey ? createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 40) : randomUUID();
-    const job = await this.queue.add('collect', { runId, queries }, { jobId: runId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
+    const job = await this.queue.add('collect', { runId, queries, sources }, { jobId: runId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
     return { runId, jobId: job.id, status: await job.getState() };
   }
   async jobStatus(jobId: string) { const job = await this.queue.getJob(jobId); if (!job) return null; return { jobId: job.id, status: await job.getState(), progress: job.progress, failedReason: job.failedReason }; }
-  async run(queries: string[], runId: string) {
+  async run(queries: string[], sources: string[], runId: string) {
     const startedAt = new Date();
-    const run = await this.runs.findOneAndUpdate({ runId }, { $set: { startedAt, status: 'RUNNING', queries, errors: [], recordsCollected: 0, newRecords: 0, duplicateRecords: 0 } }, { upsert: true, new: true, setDefaultsOnInsert: true });
+    const run = await this.runs.findOneAndUpdate({ runId }, { $set: { startedAt, status: 'RUNNING', queries, sourcesAttempted: sources, errors: [], recordsCollected: 0, newRecords: 0, duplicateRecords: 0 } }, { upsert: true, new: true, setDefaultsOnInsert: true });
     let recordsCollected = 0, newRecords = 0, duplicateRecords = 0; const errors: string[] = [];
     for (const query of queries) {
-      try {
-        const results = await this.serper.search(query); recordsCollected += results.length;
+      for (const source of sources) try {
+        const results = source === 'serper' ? await this.serper.search(query) : await this.serpapi.search(source as SerpSurface, query); recordsCollected += results.length;
         for (const item of results) {
           const now = new Date(); const identityKey = stableSignalKey(item.sourcePlatform, item.externalId, item.canonicalUrl);
           const hash = contentHash(item.title, undefined, item.snippet);
@@ -37,7 +38,7 @@ export class CollectionService {
             else throw error;
           }
         }
-      } catch (error: any) { errors.push(`${query}: ${error?.message ?? 'provider error'}`); }
+      } catch (error: any) { errors.push(`${source}/${query}: ${error?.message ?? 'provider error'}`); }
     }
     const status = errors.length === 0 ? 'COMPLETED' : (recordsCollected > 0 ? 'PARTIAL' : 'FAILED');
     await this.runs.updateOne({ _id: run._id }, { $set: { status, completedAt: new Date(), recordsCollected, newRecords, duplicateRecords, errors } });

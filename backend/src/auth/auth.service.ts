@@ -12,7 +12,7 @@ export class AuthService {
   async bootstrapAdmin(email?: string, password?: string) {
     if (!email || !password || password.length < 12) return;
     if (await this.users.exists({ email: email.toLowerCase() })) return;
-    await this.users.create({ email, name: 'Administrator', passwordHash: await bcrypt.hash(password, 12), role: UserRole.SUPER_ADMIN });
+    try { await this.users.create({ email, name: 'Administrator', passwordHash: await bcrypt.hash(password, 12), role: UserRole.SUPER_ADMIN }); } catch (error: any) { if (error?.code !== 11000) throw error; }
   }
   async register(input: { email: string; password: string; name: string }) {
     const enabled = process.env.REGISTRATION_ENABLED === 'true';
@@ -41,7 +41,7 @@ export class AuthService {
     if (!record || record.revoked) { await this.tokens.updateMany({ familyId: payload.familyId }, { $set: { revoked: true } }); throw new UnauthorizedException('Refresh token reuse detected'); }
     if (!(await bcrypt.compare(token, record.tokenHash))) { await this.tokens.updateMany({ familyId: payload.familyId }, { $set: { revoked: true } }); throw new UnauthorizedException('Invalid refresh token'); }
     const claimed = await this.tokens.findOneAndUpdate({ _id: record._id, revoked: false }, { $set: { revoked: true } }, { new: false });
-    if (!claimed) throw new UnauthorizedException('Refresh token already used');
+    if (!claimed) { await this.tokens.updateMany({ familyId: payload.familyId }, { $set: { revoked: true } }); throw new UnauthorizedException('Refresh token reuse detected'); }
     const user = await this.users.findOne({ _id: record.userId, active: true });
     if (!user) throw new UnauthorizedException('Account is unavailable');
     return this.issue(user, record.familyId);
