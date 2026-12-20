@@ -40,6 +40,21 @@ The Serper adapter provides indexed Google results, including matching Reddit, Q
 
 Groq is used for excerpt classification and an internal, named Groq benchmark. It is not a ChatGPT, Gemini, Perplexity or Google AI Overviews integration. Only real stored responses are exported; no answer or citation is synthesized as if it came from an external assistant.
 
+## Operations, schedules, and reports
+
+- The dashboard provides provider/date filters, integration status, report downloads, and job status controls. Admins can configure collection, analysis, visibility, and export schedules from **Settings**; schedule records persist in MongoDB and apply across API replicas. Set `APP_TIMEZONE` to an IANA timezone such as `Asia/Kolkata`. `ANALYSIS_CRON` and `VISIBILITY_CRON` are disabled unless configured; schedules can also be edited in the UI.
+- `POST /api/schedules/:task/run` runs `collection`, `analysis`, `visibility`, or `export` immediately. Schedule edits and manual runs require an admin role. Collection uses deterministic daily queue IDs; scheduled visibility runs use a deterministic minute-scoped ID.
+- Admin pipeline metrics are available at `GET /api/health/metrics`; queue counts are snapshots, not a time-series metrics backend. Admins can request expired analysis lease recovery with `POST /api/analysis/recovery/run`.
+- The Reports page downloads question and share-of-voice CSVs. The weekly export scheduler refreshes those files and up to three evidence-linked draft Markdown files.
+- Provider fetches are restricted to the configured Serper, SerpApi, and Groq HTTPS hosts. Resilient requests honor `Retry-After`, retry transient failures, and use per-process circuit breakers. API throttling uses atomic Redis counters shared by API replicas.
+- Citation status means the HTTPS URL responded successfully to a safe reachability check; it does not verify that the source supports the answer's claims. Redirects, private addresses, and non-HTTPS URLs are not followed.
+
+## Render and Vercel deployment
+
+`render.yaml` defines an API web service and a worker. Provision MongoDB Atlas and TLS-enabled Upstash Redis, then deploy the blueprint. Set `DATABASE_URL`, `REDIS_URL`, `WEB_URL` (the exact Vercel origin), independent strong JWT secrets, and only the provider keys being used. Set provider keys on the worker too. Do not put backend secrets in Vercel or `NEXT_PUBLIC_*` variables.
+
+For Vercel, import the repository with the Next.js framework preset from `vercel.json` and set `NEXT_PUBLIC_API_URL` to the Render API origin plus `/api` (for example `https://api.example.com/api`). Set the API's `WEB_URL` to the exact deployed Vercel origin so credentialed CORS accepts the frontend. The worker and API must use the same MongoDB database and Redis instance.
+
 ## Scripts
 
 ```powershell
@@ -58,7 +73,7 @@ Set the required secrets in the shell or a local, untracked `.env`, then run `do
 
 ## Security notes
 
-The API uses HTTP-only refresh cookies, short-lived bearer access tokens, refresh token hashes and family revocation on reuse, double-submit CSRF checks for cookie mutations, global validation, Helmet, CORS allowlisting and role guards. Admin invitations issue a single-use setup token for out-of-band delivery. There is no configured email delivery service yet, so automated forgot-password email delivery is not available. Resource ownership/tenant boundaries are not implemented; this deployment is single-workspace.
+The API uses HTTP-only refresh cookies, short-lived bearer access tokens, refresh token hashes and family revocation on reuse, double-submit CSRF checks for cookie mutations, Redis-backed global throttling, global validation, Helmet, exact-origin CORS and role guards. Provider fetches reject destinations outside fixed provider hosts and reject private DNS resolutions. Admin invitations issue a single-use setup token for out-of-band delivery. There is no configured email delivery service yet, so automated forgot-password email delivery is not available. Resource ownership/tenant boundaries are not implemented; this deployment is single-workspace.
 
 Do not expose provider secrets through frontend variables. Do not use public snippets as clinical evidence. Review provider terms, budgets, retention, and API capabilities before enabling collection.
 
@@ -67,15 +82,15 @@ The initial product URL references are seeded inactive until an administrator ve
 ## Current limitations
 
 - The backend uses MongoDB and Redis in the application but live integration verification is pending.
-- Analysis is queued, but semantic similarity clustering, configurable ranking, durable queue recovery controls, provider-level circuit breakers and provider-specific concurrency controls remain incomplete.
+- Semantic question clustering, configurable ranking, provider-specific concurrency controls, and a time-series metrics backend remain incomplete. Analysis lease recovery and provider circuit breakers are implemented.
 - Question group detail, rename, merge and split APIs are available, but remain unverified against a running database and are not wired into the dashboard.
-- Collection and benchmark progress are exposed through BullMQ job status; cancellation/resume controls and full stage telemetry are incomplete.
+- Collection job cancellation, retry, resume, scheduled execution, and queue-stage metric snapshots are available. Queue snapshots are not durable per-stage execution history.
 - User session listing/revocation and user detail/update APIs are available. Role changes revoke refresh-token sessions; already-issued access tokens may remain valid until their short expiry.
 - No SMTP/email delivery, complete password recovery workflow, full account invitation UI, account audit log viewer, full brand/product CRUD, or complete RBAC resource scoping.
-- The dashboard has working API views for core areas, but advanced charts, full filters/pagination, settings, schedules, reports and all requested operations are not complete.
+- The dashboard includes analytics filters, settings, schedules, report downloads, and collection job controls; filters operate on the records returned by the API and are not an unrestricted historical query interface.
 - Generated content requires real collected evidence and a configured Groq key. Three drafts cannot be honestly generated without those prerequisites.
-- Automated test coverage does not yet cover all 55 specified edge cases or all live MongoDB/Redis/BullMQ behavior.
-- In the 2026-12-20 audit, backend typecheck and production build passed. Jest and Next build could not run because the partial local installation lacks their executables; frontend typecheck also lacks Next declaration files. See `BUILD_LOG.md` for exact output.
+- Unit tests include 59 cases across normalization, provider input, Groq validation, CSV serialization, and share-of-voice calculations. They do not cover all live MongoDB/Redis/BullMQ behavior.
+- The current task's tests, typecheck, builds, and hosted deployments were not run; verify them in CI before release. See `BUILD_LOG.md` for previously recorded environment checks.
 - Compose configuration validated with temporary process-only secrets. Docker image build/start and production deployment require verification where Docker Engine is available.
 
 Read `BUILD_LOG.md` before relying on any feature or verification claim.
