@@ -2,6 +2,7 @@ import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config';
 import { DataProvider, NormalizedSourceResult, SearchOptions } from './provider';
 import { normalizeUrl } from '../collection/identity';
+import { resilientFetch, safeJson } from './resilient-fetch';
 
 type SerperOrganic = { title?: unknown; link?: unknown; snippet?: unknown; date?: unknown; position?: unknown };
 type SerperResponse = { organic?: unknown };
@@ -16,7 +17,7 @@ export class SerperIndexedSearchProvider implements DataProvider {
   async search(query: string, options: SearchOptions = {}): Promise<NormalizedSourceResult[]> {
     const key = this.config.get<string>('SERPER_API_KEY');
     if (!key) throw new ServiceUnavailableException('Serper is not configured');
-    const response = await fetch('https://google.serper.dev/search', {
+    const response = await resilientFetch('serper', 'https://google.serper.dev/search', {
       method: 'POST',
       headers: { 'X-API-KEY': key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ q: query, gl: options.country ?? 'in', hl: options.language ?? 'en', num: Math.min(Math.max(options.limit ?? 10, 1), 100) }),
@@ -27,7 +28,7 @@ export class SerperIndexedSearchProvider implements DataProvider {
       this.logger.warn(`Serper returned HTTP ${response.status}`);
       throw new ServiceUnavailableException(`Serper request failed with HTTP ${response.status}`);
     }
-    const payload = await response.json() as SerperResponse;
+    const payload = await safeJson<SerperResponse>(response);
     if (payload.organic !== undefined && !Array.isArray(payload.organic)) throw new ServiceUnavailableException('Serper organic result shape was invalid');
     return ((payload.organic as SerperOrganic[] | undefined) ?? []).flatMap((item) => {
       if (typeof item.link !== 'string' || typeof item.title !== 'string') return [];

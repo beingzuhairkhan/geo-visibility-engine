@@ -2,6 +2,7 @@ import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config';
 import { normalizeUrl } from '../collection/identity';
 import { NormalizedSourceResult, SearchOptions } from './provider';
+import { resilientFetch, safeJson } from './resilient-fetch';
 
 export type SerpSurface = 'google' | 'bing' | 'youtube' | 'amazon' | 'google_news' | 'instagram_popular' | 'instagram_profile';
 export type TrendPoint = { date: string; timestamp?: number; query: string; interest: number | null };
@@ -13,9 +14,9 @@ export class SerpApiProvider {
   async trends(query: string, dateRange = 'today 12-m'): Promise<TrendPoint[]> {
     const key = this.config.get<string>('SERPAPI_API_KEY'); if (!key) throw new ServiceUnavailableException('SerpApi is not configured');
     const params = new URLSearchParams({ engine: 'google_trends', api_key: key, q: query, data_type: 'TIMESERIES', date: dateRange, geo: 'IN' });
-    const response = await fetch(`https://serpapi.com/search.json?${params}`, { signal: AbortSignal.timeout(Number(this.config.get('HTTP_TIMEOUT_MS') ?? 15000)) });
+    const response = await resilientFetch('serpapi', `https://serpapi.com/search.json?${params}`, { signal: AbortSignal.timeout(Number(this.config.get('HTTP_TIMEOUT_MS') ?? 15000)) });
     if (!response.ok) throw new ServiceUnavailableException(`SerpApi Trends returned HTTP ${response.status}`);
-    const payload = await response.json() as RecordValue;
+    const payload = await safeJson<RecordValue>(response);
     const trends = payload.interest_over_time as RecordValue | undefined; const timeline = trends?.timeline_data;
     if (timeline !== undefined && !Array.isArray(timeline)) throw new ServiceUnavailableException('SerpApi Trends response shape was invalid');
     return ((timeline as RecordValue[] | undefined) ?? []).flatMap((item) => {
@@ -33,10 +34,10 @@ export class SerpApiProvider {
     if (surface === 'amazon') params.set('amazon_domain', 'amazon.in');
     if (surface === 'google_news') params.set('tbm', 'nws');
     const timeoutMs = options.timeoutMs ?? Number(this.config.get('HTTP_TIMEOUT_MS') ?? 15000);
-    const response = await fetch(`https://serpapi.com/search.json?${params}`, { signal: AbortSignal.timeout(timeoutMs) });
+    const response = await resilientFetch('serpapi', `https://serpapi.com/search.json?${params}`, { signal: AbortSignal.timeout(timeoutMs) });
     if (response.status === 429 || response.status >= 500) throw new ServiceUnavailableException(`SerpApi transient HTTP ${response.status}`);
     if (!response.ok) { this.logger.warn(`SerpApi returned HTTP ${response.status} for ${surface}`); throw new ServiceUnavailableException(`SerpApi request rejected with HTTP ${response.status}`); }
-    const payload = await response.json() as RecordValue;
+    const payload = await safeJson<RecordValue>(response);
     if (typeof payload.error === 'string') throw new ServiceUnavailableException(`SerpApi error: ${payload.error.slice(0, 240)}`);
     const rows = this.rows(surface, payload);
     const contentType = surface === 'amazon' ? 'commerce_search_result' : surface === 'youtube' ? 'video_search_result' : surface.startsWith('instagram_') ? 'public_instagram_result' : 'search_result';
