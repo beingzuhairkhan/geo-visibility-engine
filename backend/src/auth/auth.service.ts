@@ -64,6 +64,16 @@ export class AuthService {
   async me(id: string) { const user = await this.users.findById(id); if (!user || !user.active) throw new UnauthorizedException(); return { id: user.id, email: user.email, name: user.name, role: user.role }; }
 
   async listUsers() { return this.users.find().select('email name role active createdAt updatedAt').sort({ createdAt: -1 }).limit(500).lean(); }
+  async listAudit(input: { page?: number; limit?: number; actorId?: string; action?: string; from?: string; to?: string }) {
+    const page = Math.min(10000, Math.max(1, Math.floor(input.page || 1)));
+    const limit = Math.min(100, Math.max(1, Math.floor(input.limit || 25)));
+    const filter: Record<string, unknown> = {};
+    if (input.actorId) filter.actorId = input.actorId;
+    if (input.action) filter.action = input.action.slice(0, 100);
+    if (input.from || input.to) { const createdAt: Record<string, Date> = {}; if (input.from) createdAt.$gte = new Date(input.from); if (input.to) createdAt.$lte = new Date(input.to); filter.createdAt = createdAt; }
+    const [items, total] = await Promise.all([this.audit.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), this.audit.countDocuments(filter)]);
+    return { items, total, page, limit };
+  }
   async getUser(id: string) { if (!Types.ObjectId.isValid(id)) throw new NotFoundException('User not found'); const user = await this.users.findById(id).select('email name role active createdAt updatedAt').lean(); if (!user) throw new NotFoundException('User not found'); return user; }
   async updateUser(id: string, input: { email?: string; name?: string }, actorId: string) {
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('User not found');

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { IsBoolean, IsEmail, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -14,6 +14,12 @@ class ChangePasswordDto { @IsString() currentPassword: string; @IsString() @MinL
 class SetupPasswordDto { @IsString() setupToken: string; @IsString() @MinLength(12) password: string; }
 class ForgotPasswordDto { @IsEmail() email: string; }
 class ResetPasswordDto { @IsString() @MinLength(32) token: string; @IsString() @MinLength(12) password: string; }
+
+@Controller('audit-logs') @UseGuards(JwtAuthGuard, RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+export class AuditLogsController {
+  constructor(private auth: AuthService) {}
+  @Get() list(@Query('page') page = '1', @Query('limit') limit = '25', @Query('actorId') actorId?: string, @Query('action') action?: string, @Query('from') from?: string, @Query('to') to?: string) { return this.auth.listAudit({ page: Number(page), limit: Number(limit), actorId, action, from, to }); }
+}
 
 @Controller('users') @UseGuards(JwtAuthGuard, RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
 export class UsersController {
