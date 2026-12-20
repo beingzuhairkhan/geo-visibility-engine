@@ -8,7 +8,7 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
-  const frontendUrl = process.env.FRONTEND_URL;
+  const frontendUrl = process.env.WEB_URL ?? process.env.FRONTEND_URL;
   app.use(helmet());
   app.use(cookieParser());
   app.enableCors({ origin: frontendUrl ? [frontendUrl] : false, credentials: true });
