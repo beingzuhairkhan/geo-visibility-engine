@@ -2,7 +2,7 @@
 
 NestJS, MongoDB, Redis/BullMQ and Next.js application for collecting public search results, analyzing source snippets, grouping observed questions, drafting source-linked content, and tracking a clearly labeled Groq answer benchmark.
 
-This is an active implementation and is **not yet production-ready**. Provider calls require valid credentials, and several enterprise requirements remain incomplete. See `BUILD_LOG.md` for verified work, tests, and known gaps. No provider responses or research findings are seeded.
+Provider calls require valid credentials. The application targets managed MongoDB Atlas, Upstash Redis, Render, and Vercel. Provider outputs are stored as public indexed evidence and do not imply complete platform coverage.
 
 ## Architecture
 
@@ -14,17 +14,19 @@ This is an active implementation and is **not yet production-ready**. Provider c
 
 ## Prerequisites and setup
 
-- Node.js 24.12 or later.
-- npm 11.
-- Docker Desktop for local MongoDB and Redis, or reachable managed services.
+- Node.js 24 or later and npm 11.
+- MongoDB Atlas and Upstash Redis URLs for hosted services.
 
-1. Copy `.env.example` to `.env`; replace every secret with a unique random value. Never commit `.env`.
-2. Set `MONGODB_URI`, independent `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` values (32+ chars), and `FRONTEND_URL`.
-3. Set optional `SERPER_API_KEY`, `SERPAPI_API_KEY`, and `GROQ_API_KEY` only when those providers are enabled. `GROQ_MODEL` selects the actual Groq model.
-4. Install dependencies with `npm ci --legacy-peer-deps` (peer dependency override is currently needed by the Jest/TypeScript toolchain).
-5. Start local data services: `docker compose up -d mongodb redis`.
-6. Start the API and UI in separate terminals: `npm run dev:backend` and `npm run dev:frontend`.
-7. Set `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` (12+ chars) for one-time super-admin bootstrap. The bootstrap does nothing if that email already exists.
+1. Create an Atlas database and allow inbound connections from the Render service. Use the Atlas application connection string for `MONGODB_URI`.
+2. Create an Upstash Redis database and set `REDIS_URL` to its TLS URL.
+3. Set independent `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` values (32+ characters), plus `WEB_URL` and `FRONTEND_URL` for the deployed Vercel URL.
+4. Configure the optional provider keys below only for providers you intend to use. Missing keys leave those integrations unavailable; no live results are fabricated.
+5. Deploy the API and worker from the repository to Render using `render.yaml`. Set the environment variables on both services. Deploy the frontend to Vercel and set `NEXT_PUBLIC_API_URL` to the Render API base URL.
+6. Set `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` (12+ characters) for one-time super-admin bootstrap. The bootstrap does nothing if that email already exists.
+
+## Environment variables
+
+Required: `MONGODB_URI`, `REDIS_URL`, `WEB_URL` or `FRONTEND_URL`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. Optional provider keys: `SERPER_API_KEY`, `SERPAPI_API_KEY`, `GROQ_API_KEY`. Optional provider controls: `GROQ_MODEL`, `GROQ_TIMEOUT_MS`, `HTTP_TIMEOUT_MS`, `PROVIDER_MAX_RETRIES`, `PROVIDER_RATE_LIMIT`, `GROQ_VISIBILITY_MODELS`. Optional mail: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `PASSWORD_RESET_URL`. Optional bootstrap and account settings: `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD`, `REGISTRATION_ENABLED`. Scheduling settings: `COLLECTION_CRON`, `COLLECTION_QUERIES`, `ANALYSIS_CRON`, `VISIBILITY_CRON`, `EXPORT_CRON`, `APP_TIMEZONE`. Deployment settings: `PORT`, `NODE_ENV`, `API_URL`, `BACKEND_URL`.
 
 The API listens on port 4000 and frontend on port 3000 by default. Swagger is at `/api/docs`. Health routes are `/api/health/live`, `/api/health`, and `/api/health/ready`.
 
