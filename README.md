@@ -32,7 +32,7 @@ The API listens on port 4000 and frontend on port 3000 by default. Swagger is at
 
 ## Workers and collection
 
-For a separately deployed worker, build first and run `npm run start:worker --workspace backend`. The API currently also imports the BullMQ processors, so API replicas can process jobs too; use one deployment mode consistently until role separation is completed.
+The API process loads the BullMQ processors and schedules alongside its HTTP routes, so a single API service both serves requests and processes background jobs. The standalone `npm run start:worker --workspace backend` entry point is optional; do not run it alongside the API for the same queues and schedules.
 
 Collection is queued with `POST /api/collection/run` and can be polled at `/api/collection/jobs/:id`. The scheduler runs at `COLLECTION_CRON` (default 03:00 Asia/Kolkata), with `COLLECTION_QUERIES` as newline-separated terms. Deterministic daily job IDs prevent duplicate enqueue on replicas.
 
@@ -51,9 +51,9 @@ Groq is used for excerpt classification and an internal, named Groq benchmark. I
 
 ## Render and Vercel deployment
 
-`render.yaml` defines an API web service and a worker. Provision MongoDB Atlas and TLS-enabled Upstash Redis, then deploy the blueprint. Set `DATABASE_URL`, `REDIS_URL`, `WEB_URL` (the exact Vercel origin), independent strong JWT secrets, and only the provider keys being used. Set provider keys on the worker too. Do not put backend secrets in Vercel or `NEXT_PUBLIC_*` variables.
+`render.yaml` defines one API web service; the API process serves HTTP and runs the queue processors and schedules. Provision MongoDB Atlas and TLS-enabled Upstash Redis, then deploy the blueprint. Set `DATABASE_URL`, `REDIS_URL`, `WEB_URL` (the exact Vercel origin), independent strong JWT secrets, and only the provider keys being used. Do not put backend secrets in Vercel or `NEXT_PUBLIC_*` variables.
 
-For Vercel, import the repository with the Next.js framework preset from `vercel.json` and set `NEXT_PUBLIC_API_URL` to the Render API origin plus `/api` (for example `https://api.example.com/api`). Set the API's `WEB_URL` to the exact deployed Vercel origin so credentialed CORS accepts the frontend. The worker and API must use the same MongoDB database and Redis instance.
+For Vercel, import the repository with the Next.js framework preset from `vercel.json` and set `NEXT_PUBLIC_API_URL` to the Render API origin plus `/api` (for example `https://api.example.com/api`). Set the API's `WEB_URL` to the exact deployed Vercel origin so credentialed CORS accepts the frontend.
 
 ## Scripts
 
