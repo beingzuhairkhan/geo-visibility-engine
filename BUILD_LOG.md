@@ -121,3 +121,43 @@ Verification performed after the initial slice:
 The initial overview is a static empty-state shell, not an authenticated dashboard. No provider credentials or database/Redis services were available for live checks, and no collection, product persistence, AI analysis, content drafts, visibility results, or source-backed question groups have been generated. No feature is considered complete until its implementation and verification evidence are recorded here.
 
 Missing implementation includes authentication and refresh rotation, RBAC, audit logs, all remaining provider adapters, pipeline execution and scheduling, Groq analysis, question grouping, visibility and share-of-voice, export generation, authenticated API routes, frontend API wiring, test suites, CI, deployment Dockerfiles, and production worker configuration. Product references have not been seeded into MongoDB. Real integrations cannot be exercised without credentials.
+
+## End-to-end continuation (2026-12-20)
+
+### Implemented in this continuation
+
+- Added Groq signal extraction with validated structured JSON, untrusted-content instructions, prompt version, latency and token-usage capture. Draft generation requires collected source URLs and rejects selected unsupported medical/promissory phrases.
+- Added BullMQ analysis and question-group processors. Unique question occurrences have a compound unique index; group mention totals reconcile from occurrences so retries after partial persistence do not increment counts twice. Ranking combines log unique-signal frequency, source diversity, recency decay and purchase intent. Grouping currently uses normalized exact question strings; semantic clustering and group merge/split workflows remain incomplete.
+- Added unique signal observations, repeated observation counts, run history, manual retry, a queue worker entry point and a deterministic daily scheduler with configurable cron and Asia/Kolkata default timezone. Provider throttling, circuit breakers, lease reconciliation, cancellation, resume and complete stage telemetry remain incomplete.
+- Added Mongo-backed overview analytics and dashboard pages for overview, questions, sources, content, visibility and users. Dashboard values now come from APIs; source status distinguishes configuration from live health. Full charts, advanced filters, pagination, settings and all admin actions remain incomplete.
+- Added initial protected brand, competitor and product endpoints and idempotent seeds for Pilgrim, the five named competitors and three existing Pilgrim product page references. Product references are seeded inactive until an administrator verifies the live page. No efficacy assertions were added.
+- Added Groq-labeled visibility run/result persistence, valid-answer-only share-of-voice and atomic CSV serialization. Exports are API-generated; generated content requires real groups, source evidence and Groq credentials.
+- Added user listing/creation, role/status changes, password change, selected auth/admin audit records, and single-use setup tokens for admin invitations. Email delivery is not configured, so automated forgot-password email delivery is not implemented. No audit viewer, session listing/revocation endpoint, or tenant/resource ownership model exists.
+- Added separate API/worker Docker entry points, compose service definitions and CI workflow. Docker Compose syntax validated with temporary process-local JWT values. Docker daemon was unavailable, so containers were not built or started.
+- Added the documented SerpApi public Instagram Profile engine. It accepts a username and normalizes returned public posts only; it does not collect private profiles or all Instagram data.
+
+### Verification state
+
+- `git diff --check`: passed (line-ending warnings only).
+- `docker compose config --quiet`: passed with temporary process-local JWT values; no secret values were written to files.
+- `docker compose up -d mongodb redis`: blocked because the Docker Engine pipe/daemon is unavailable.
+- Clean `npm ci --legacy-peer-deps --ignore-scripts` did not complete in the available session. The initial Nest CLI 12 upgrade emitted a Node 24.15+ engine warning; the CLI was moved to Nest CLI 11 (the lock now resolves CLI 11.0.24/Schematics 11.1.0, compatible with local Node 24.12.0). The subsequent install still stalled before a usable `node_modules/.bin` was present. A typecheck attempt then failed because `@types/node` was not installed, so no current typecheck, Jest run or production build is claimed.
+- Lockfile vulnerability audit completed after safe updates: 21 moderate findings in the full dependency graph, no low/high/critical; production-only has 2 moderate findings (`bullmq`/transitive `semver`). A Jest version with a reported moderate issue was moved to 30.4.2. `npm audit fix --package-lock-only` was used without `--force`; remaining advisories concern transitive `glob`/`minimatch` in the CLI/test tooling and BullMQ's semver dependency. No forced major upgrade was applied. A clean install still did not finish, so the audited lock has not been build-verified.
+- MongoDB/Redis integration, provider smoke tests and Groq live tests were not run. No mocked result is represented as a live integration.
+- Existing output CSV files contain the exact required headers; no database records are available here to produce data rows. `output/content/` contains only `.gitkeep`; three evidence-based drafts have not been fabricated.
+
+### Remaining definition-of-done gaps
+
+- No all-55-edge-case suite or browser E2E suite; focused tests cover identity, providers, Groq validation, share-of-voice and CSV serialization only.
+- No semantic clustering, trend-growth pipeline, question history operations, full content opportunity workflow, external provider visibility, actual citation benchmarking across assistant APIs, or complete analytics charts.
+- No provider circuit breaker, bounded Retry-After-aware retry strategy, distributed concurrency/rate limits, stage recovery manager, cancellation/resume, Redis outage recovery tests, or comprehensive worker recovery verification.
+- No email-based password-reset delivery, full session management, audit viewer, resource-level authorization, complete catalog settings UI, or comprehensive pagination/validation.
+- Ten source surfaces are represented: Google, Bing, YouTube, Amazon, Google Trends, Google News, Instagram Popular/Profile through SerpApi; indexed Reddit/Quora/Instagram through Serper. Trends are separate search-interest points and are not persisted by collection; availability/quotas depend on credentials. Search-result counts are not platform-wide discussion counts.
+- Three Markdown drafts require real source evidence and a configured Groq key. Creating those without evidence would violate the no-fabrication requirement.
+
+### Security review notes
+
+- Verified in code: JWT secrets are required and distinct; access/refresh tokens use separate secrets and issuer/audience claims; passwords and refresh tokens are hashed; refresh family reuse revokes the family; refresh/logout mutations use double-submit CSRF; access cookies are HTTP-only and production cookies secure; Helmet and exact-origin credentialed CORS are enabled; auth and reset/setup endpoints have throttles; DTO validation is globally enabled; role guards protect privileged actions; query regex is escaped; source URL normalization rejects unsafe schemes and embedded credentials.
+- Server-side arbitrary URL fetching is not implemented. Provider and Groq calls target fixed API hosts. Citation URLs are only extracted from model answer text and explicitly labeled unverified; the backend does not fetch them.
+- React renders source/draft strings as escaped text; generated Markdown is shown in a `pre`, not interpreted as HTML.
+- Remaining security risks/limits: no tenant or resource-ownership checks; refresh role claims remain valid until access token expiry after role change; no email reset delivery; admin setup token must be securely delivered out of band; no final-super-admin lockout prevention; no custom error envelope; no audit viewer; and no complete security/E2E test suite. Provider response size and provider rate limits do not yet have complete application-level guards.

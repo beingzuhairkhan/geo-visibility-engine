@@ -1,20 +1,76 @@
 # Pilgrim GEO/AEO Visibility Engine
 
-A source-traceable system for collecting public search results, grouping buyer questions, drafting evidence-linked content, and measuring visibility in explicitly named AI models.
+NestJS, MongoDB, Redis/BullMQ and Next.js application for collecting public search results, analyzing source snippets, grouping observed questions, drafting source-linked content, and tracking a clearly labeled Groq answer benchmark.
 
-## Current state
+This is an active implementation and is **not yet production-ready**. Provider calls require valid credentials, and several enterprise requirements remain incomplete. See `BUILD_LOG.md` for verified work, tests, and known gaps. No provider responses or research findings are seeded.
 
-This repository contains a working NestJS/Next.js foundation, a Serper indexed search adapter, and a first authenticated collection slice. See [BUILD_LOG.md](BUILD_LOG.md) for evidence and gaps. It is not production-ready: provider credentials, external-service checks, full analysis and visibility flows, frontend authentication, automated tests, and deployment configuration remain outstanding.
+## Architecture
 
-## Local services
+- `backend/`: NestJS REST API, Mongoose schemas, Serper and SerpApi adapters, BullMQ processors, Groq analysis, content drafts, visibility benchmark, CSV generation.
+- `backend/src/worker.ts`: separately deployable Nest application context for BullMQ workers and schedules.
+- `frontend/`: Next.js App Router with login, session context, overview and API-backed question, source, visibility, content and user pages.
+- MongoDB stores users, token families, collection runs, signals, observations, question groups, drafts, benchmarks and results. Redis backs BullMQ.
+- `output/`: generated `questions.csv`, `share_of_voice.csv`, and evidence-linked Markdown exports.
 
-1. Copy `.env.example` to `.env` and set strong, distinct JWT secrets plus provider credentials as needed.
-2. Run `docker compose up -d mongodb redis`.
-3. Install workspace dependencies with `npm install`.
-4. Set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` to independent random values of at least 32 characters. Optionally set `INITIAL_ADMIN_EMAIL` and a 12+ character `INITIAL_ADMIN_PASSWORD` for the initial super-admin bootstrap.
-5. Set `SERPER_API_KEY` to enable search collection. The adapter accesses Google indexed results, including results from Reddit, Quora, or Instagram pages; it does not access full platform discussions.
-6. Start the backend and frontend with `npm run dev:backend` and `npm run dev:frontend`.
+## Prerequisites and setup
 
-The authenticated API currently includes `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me`, and `POST /api/collection/run` (super-admin/admin/analyst). The frontend bootstraps a double-submit token from `GET /api/auth/csrf`; refresh and logout require it in an `x-csrf-token` header. The collection endpoint accepts `{ "queries": ["... "] }`, returns a queue job ID, and supports an optional `Idempotency-Key`; poll `GET /api/collection/jobs/:id` for progress. No sample analytics are seeded. For deployment across origins, configure exact CORS origins and HTTPS; cookies are secure and SameSite=None in production.
+- Node.js 24.12 or later.
+- npm 11.
+- Docker Desktop for local MongoDB and Redis, or reachable managed services.
 
-No local account or sample analytics are seeded. Provider-derived dashboard values must remain empty until real data is collected.
+1. Copy `.env.example` to `.env`; replace every secret with a unique random value. Never commit `.env`.
+2. Set `MONGODB_URI`, independent `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` values (32+ chars), and `FRONTEND_URL`.
+3. Set optional `SERPER_API_KEY`, `SERPAPI_API_KEY`, and `GROQ_API_KEY` only when those providers are enabled. `GROQ_MODEL` selects the actual Groq model.
+4. Install dependencies with `npm ci --legacy-peer-deps` (peer dependency override is currently needed by the Jest/TypeScript toolchain).
+5. Start local data services: `docker compose up -d mongodb redis`.
+6. Start the API and UI in separate terminals: `npm run dev:backend` and `npm run dev:frontend`.
+7. Set `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` (12+ chars) for one-time super-admin bootstrap. The bootstrap does nothing if that email already exists.
+
+The API listens on port 4000 and frontend on port 3000 by default. Swagger is at `/api/docs`. Health routes are `/api/health/live`, `/api/health`, and `/api/health/ready`.
+
+## Workers and collection
+
+For a separately deployed worker, build first and run `npm run start:worker --workspace backend`. The API currently also imports the BullMQ processors, so API replicas can process jobs too; use one deployment mode consistently until role separation is completed.
+
+Collection is queued with `POST /api/collection/run` and can be polled at `/api/collection/jobs/:id`. The scheduler runs at `COLLECTION_CRON` (default 03:00 Asia/Kolkata), with `COLLECTION_QUERIES` as newline-separated terms. Deterministic daily job IDs prevent duplicate enqueue on replicas.
+
+The Serper adapter provides indexed Google results, including matching Reddit, Quora and Instagram URLs; it does not query full platform discussion or comment APIs. SerpApi adapters cover Google, Bing, YouTube search metadata, Amazon listings, Google News, Instagram popular posts and the public posts returned for a supplied Instagram profile username. Profile collection is first-page only and does not cover private accounts or all Instagram data. Google Trends is available as a separate trend-series call and is not stored as discussion volume. YouTube comments are not included. Credentials and account-specific support must be verified with each provider.
+
+Groq is used for excerpt classification and an internal, named Groq benchmark. It is not a ChatGPT, Gemini, Perplexity or Google AI Overviews integration. Only real stored responses are exported; no answer or citation is synthesized as if it came from an external assistant.
+
+## Scripts
+
+```powershell
+npm ci --legacy-peer-deps
+npm run typecheck
+npm test --workspace backend -- --runInBand
+npm run build
+npm run dev:backend
+npm run dev:frontend
+npm run start:worker --workspace backend
+```
+
+## Docker
+
+Set the required secrets in the shell or a local, untracked `.env`, then run `docker compose up --build`. Compose starts MongoDB, Redis, backend API, worker, and frontend. MongoDB/Redis are development defaults without authentication; use managed secured services in production. Production deployments must set TLS, secure cookies, exact CORS origin, private service networking and strong database/Redis credentials.
+
+## Security notes
+
+The API uses HTTP-only refresh cookies, short-lived bearer access tokens, refresh token hashes and family revocation on reuse, double-submit CSRF checks for cookie mutations, global validation, Helmet, CORS allowlisting and role guards. Admin invitations issue a single-use setup token for out-of-band delivery. There is no configured email delivery service yet, so automated forgot-password email delivery is not available. Resource ownership/tenant boundaries are not implemented; this deployment is single-workspace.
+
+Do not expose provider secrets through frontend variables. Do not use public snippets as clinical evidence. Review provider terms, budgets, retention, and API capabilities before enabling collection.
+
+The initial product URL references are seeded inactive until an administrator verifies the live page and explicitly marks them active. A source reference is not treated as confirmation that a current catalog item or product claim is valid.
+
+## Current limitations
+
+- The backend uses MongoDB and Redis in the application but live integration verification is pending.
+- Analysis is queued, but semantic similarity clustering, group merge/split history, configurable ranking, durable queue recovery controls, provider-level circuit breakers and provider-specific concurrency controls remain incomplete.
+- Collection progress is exposed through BullMQ job status; cancellation/resume controls and full stage telemetry are incomplete.
+- No SMTP/email delivery, complete password recovery workflow, full account invitation UI, account audit log viewer, full brand/product CRUD, or complete RBAC resource scoping.
+- The dashboard has working API views for core areas, but advanced charts, full filters/pagination, settings, schedules, reports and all requested operations are not complete.
+- Generated content requires real collected evidence and a configured Groq key. Three drafts cannot be honestly generated without those prerequisites.
+- Automated test coverage does not yet cover all 55 specified edge cases or all live MongoDB/Redis/BullMQ behavior.
+- Docker build and production deployment require verification in an environment with Docker and configured environment values.
+
+Read `BUILD_LOG.md` before relying on any feature or verification claim.
