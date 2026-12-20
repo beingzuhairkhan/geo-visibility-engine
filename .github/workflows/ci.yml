@@ -1,4 +1,4 @@
-name: CI
+name: Verify Pilgrim GEO
 on:
   push:
   pull_request:
@@ -18,7 +18,45 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci --legacy-peer-deps
-      - run: npm run typecheck
-      - run: npm test --workspace backend -- --runInBand
-      - run: npm run build
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Type check
+        run: npm run typecheck
+      - name: Run unit tests
+        run: npm test --workspace backend
+      - name: Build application
+        run: npm run build
+      - name: Security audit
+        run: npm audit --omit=dev --audit-level=high
+      - name: Run API integration smoke test
+        env:
+          NODE_ENV: test
+          PORT: 4000
+          DATABASE_URL: mongodb://127.0.0.1:27017/pilgrim_geo_ci
+          REDIS_URL: redis://127.0.0.1:6379
+          WEB_URL: http://localhost:3000
+          JWT_ACCESS_SECRET: ci-only-access-secret-0123456789-abcdefgh
+          JWT_REFRESH_SECRET: ci-only-refresh-secret-9876543210-zyxwvuts
+        run: |
+          node backend/dist/main.js > /tmp/pilgrim-geo-api.log 2>&1 &
+          API_PID=$!
+          trap 'kill "$API_PID" 2>/dev/null || true' EXIT
+
+          READY=false
+          for i in $(seq 1 60); do
+            response="$(curl -fsS http://127.0.0.1:4000/api/health/ready 2>/dev/null || true)"
+            if printf '%s' "$response" | grep -q '"status":"ok"'; then
+              READY=true
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$READY" != "true" ]; then
+            echo "API readiness check failed."
+            cat /tmp/pilgrim-geo-api.log
+            exit 1
+          fi
+
+          kill "$API_PID"
+          wait "$API_PID" || true
