@@ -8,5 +8,5 @@ import { ContentService } from './content.service';
 import { ContentDraft, ContentDraftSchema, ContentOpportunity, ContentOpportunitySchema } from './content.schema';
 import { QuestionGroup, QuestionGroupSchema } from '../questions/question.schema';
 import { GroqService } from '../ai/groq.service';
-@Module({ imports: [AuthModule, AnalysisModule, MongooseModule.forFeature([{ name: ContentDraft.name, schema: ContentDraftSchema }, { name: ContentOpportunity.name, schema: ContentOpportunitySchema }, { name: QuestionGroup.name, schema: QuestionGroupSchema }, { name: Product.name, schema: ProductSchema }])], controllers: [ContentController], providers: [ContentService, GroqService] })
+@Module({ imports: [AuthModule, AnalysisModule, MongooseModule.forFeature([{ name: ContentDraft.name, schema: ContentDraftSchema }, { name: ContentOpportunity.name, schema: ContentOpportunitySchema }, { name: QuestionGroup.name, schema: QuestionGroupSchema }, { name: Product.name, schema: ProductSchema }])], controllers: [ContentController], providers: [ContentService, GroqService], exports: [ContentService] })
 export class ContentModule {}
