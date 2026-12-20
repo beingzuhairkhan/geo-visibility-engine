@@ -82,7 +82,7 @@ The initial product URL references are seeded inactive until an administrator ve
 ## Current limitations
 
 - The backend uses MongoDB and Redis in the application but live integration verification is pending.
-- Semantic question clustering, configurable ranking, provider-specific concurrency controls, and a time-series metrics backend remain incomplete. Analysis lease recovery and provider circuit breakers are implemented.
+- Groq-assisted semantic question grouping and Google Trends interest growth are available. Configurable ranking, provider-specific concurrency controls, and a time-series metrics backend remain incomplete. Analysis lease recovery and provider circuit breakers are implemented.
 - Question group detail, rename, merge and split APIs are available, but remain unverified against a running database and are not wired into the dashboard.
 - Collection job cancellation, retry, resume, scheduled execution, and queue-stage metric snapshots are available. Queue snapshots are not durable per-stage execution history.
 - User session listing/revocation and user detail/update APIs are available. Role changes revoke refresh-token sessions; already-issued access tokens may remain valid until their short expiry.

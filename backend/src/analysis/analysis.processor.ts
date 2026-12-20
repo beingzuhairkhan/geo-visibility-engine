@@ -33,12 +33,26 @@ export class AnalysisProcessor extends WorkerHost {
 
 @Processor('question-grouping-queue', { concurrency: 4 })
 export class QuestionGroupingProcessor extends WorkerHost {
-  constructor(@InjectModel(QuestionGroup.name) private groups: Model<QuestionGroupDocument>, @InjectModel(QuestionOccurrence.name) private occurrences: Model<QuestionOccurrenceDocument>) { super(); }
+  constructor(@InjectModel(QuestionGroup.name) private groups: Model<QuestionGroupDocument>, @InjectModel(QuestionOccurrence.name) private occurrences: Model<QuestionOccurrenceDocument>, private groq: GroqService) { super(); }
   async process(job: Job<{ groupId: string; normalizedQuestion: string; question: string; signalId: string; platform: string; sourceUrl?: string; observedAt?: Date; brands: string[]; painPoints: string[]; purchaseIntent: number }>) {
     const data = job.data;
-    await this.occurrences.updateOne({ groupId: data.groupId, signalId: data.signalId }, { $setOnInsert: { groupId: data.groupId, signalId: data.signalId } }, { upsert: true });
-    const query = { groupId: data.groupId };
-    await this.groups.updateOne(query, { $setOnInsert: { groupId: data.groupId, normalizedQuestion: data.normalizedQuestion, canonicalQuestion: data.question, firstSeenAt: data.observedAt }, $max: { latestDate: data.observedAt ?? new Date() }, $set: { category: 'hair_care', intent: data.purchaseIntent >= 0.55 ? 'purchase' : 'informational', purchaseIntentScore: data.purchaseIntent }, $addToSet: { alternativeQuestions: data.question, sourcePlatforms: data.platform, exampleUrls: { $each: data.sourceUrl ? [data.sourceUrl] : [] }, relatedBrands: { $each: data.brands }, painPoints: { $each: data.painPoints } } }, { upsert: true });
+    const exact = await this.groups.findOne({ normalizedQuestion: data.normalizedQuestion }).select('groupId').lean();
+    let groupId = exact?.groupId ?? data.groupId;
+    if (!exact) {
+      const recent = await this.groups.find().select('groupId canonicalQuestion normalizedQuestion').sort({ latestDate: -1 }).limit(300).lean();
+      const questionTokens = new Set(data.normalizedQuestion.split(/\s+/).filter((token) => token.length >= 3));
+      const candidates = recent.map((group) => {
+        const tokens = new Set(group.normalizedQuestion.split(/\s+/).filter((token) => token.length >= 3));
+        const intersection = [...questionTokens].filter((token) => tokens.has(token)).length;
+        const score = intersection / Math.max(1, questionTokens.size + tokens.size - intersection);
+        return { groupId: group.groupId, canonicalQuestion: group.canonicalQuestion, score };
+      }).filter((candidate) => candidate.score >= 0.3).sort((a, b) => b.score - a.score).slice(0, 5);
+      const semanticMatch = await this.groq.matchQuestionGroup(data.question, candidates);
+      if (semanticMatch) groupId = semanticMatch;
+    }
+    await this.occurrences.updateOne({ groupId, signalId: data.signalId }, { $setOnInsert: { groupId, signalId: data.signalId } }, { upsert: true });
+    const query = { groupId };
+    await this.groups.updateOne(query, { $setOnInsert: { groupId, normalizedQuestion: data.normalizedQuestion, canonicalQuestion: data.question, firstSeenAt: data.observedAt }, $max: { latestDate: data.observedAt ?? new Date() }, $set: { category: 'hair_care', intent: data.purchaseIntent >= 0.55 ? 'purchase' : 'informational', purchaseIntentScore: data.purchaseIntent }, $addToSet: { alternativeQuestions: data.question, sourcePlatforms: data.platform, exampleUrls: { $each: data.sourceUrl ? [data.sourceUrl] : [] }, relatedBrands: { $each: data.brands }, painPoints: { $each: data.painPoints } } }, { upsert: true });
     const mentions = await this.occurrences.countDocuments(query);
     const group = await this.groups.findOne(query).select('latestDate sourcePlatforms purchaseIntentScore').lean();
     const latestTimestamp = group?.latestDate?.getTime() ?? Date.now();
@@ -48,6 +62,6 @@ export class QuestionGroupingProcessor extends WorkerHost {
     const sourceDiversity = group?.sourcePlatforms?.length ?? 0;
     const priorityScore = frequencyScore * 35 + Math.min(sourceDiversity, 5) * 4 + (group?.purchaseIntentScore ?? 0) * 20 + recencyScore * 25;
     await this.groups.updateOne(query, { $set: { mentions, recencyScore, frequencyScore, sourceDiversity, priorityScore } });
-    return { groupId: data.groupId };
+    return { groupId };
   }
 }
