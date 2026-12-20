@@ -1,6 +1,57 @@
 import { contentHash, normalizeUrl, stableSignalKey } from './identity';
 
 describe('signal identity normalization', () => {
+  it.each([
+    ['undefined', undefined],
+    ['null', null],
+    ['empty', ''],
+    ['whitespace', '   '],
+    ['FTP', 'ftp://example.com/a'],
+    ['javascript', 'javascript:alert(1)'],
+    ['data', 'data:text/plain,hello'],
+    ['credentials', 'https://user:pass@example.com/a'],
+    ['invalid host', 'https://bad host/a'],
+  ])('rejects unsafe or empty URL input: %s', (_name, input) => {
+    expect(normalizeUrl(input)).toBeUndefined();
+  });
+
+  it.each([
+    ['HTTP upgrades and normalizes host', 'http://EXAMPLE.com/a', 'https://example.com/a'],
+    ['removes case-insensitive tracking keys', 'https://example.com/a?UTM_source=x&FBCLID=y&keep=1', 'https://example.com/a?keep=1'],
+    ['retains non-tracking parameters', 'https://example.com/a?referral=x&source=y', 'https://example.com/a?referral=x&source=y'],
+    ['sorts keys while preserving repeated values', 'https://example.com/a?z=1&a=2&a=1', 'https://example.com/a?a=2&a=1&z=1'],
+    ['normalizes root path and default port', 'https://EXAMPLE.com:443/', 'https://example.com/'],
+    ['collapses repeated path slashes', 'https://example.com//a///b//', 'https://example.com/a/b'],
+  ])('normalizes URL edge case: %s', (_name, input, expected) => {
+    expect(normalizeUrl(input)).toBe(expected);
+  });
+
+  it.each([
+    ['case', 'Hair Fall', 'hair fall'],
+    ['whitespace', 'hair \n fall', 'hair fall'],
+    ['compatibility unicode', 'Ｆｕｌｌｗｉｄｔｈ', 'fullwidth'],
+    ['HTML entities', 'A&nbsp;B &amp; C', 'a b & c'],
+    ['non-breaking spaces', 'A\u00a0B', 'a b'],
+  ])('normalizes content hash input: %s', (_name, left, right) => {
+    expect(contentHash(left)).toBe(contentHash(right));
+  });
+
+  it('uses the same hash for absent and blank fields', () => {
+    expect(contentHash()).toBe(contentHash('  ', '', undefined));
+  });
+
+  it('keeps content field boundaries significant', () => {
+    expect(contentHash('title', 'body')).not.toBe(contentHash('body', 'title'));
+  });
+
+  it('distinguishes content supplied in different fields', () => {
+    expect(contentHash('phrase')).not.toBe(contentHash(undefined, undefined, 'phrase'));
+  });
+
+  it('uses a stable identity when all optional identifiers are absent', () => {
+    expect(stableSignalKey('web')).toBe(stableSignalKey('WEB'));
+  });
+
   it('removes fragments, tracking parameters, and default ports while sorting retained query keys', () => {
     expect(normalizeUrl('http://Example.com:80/a/?utm_source=x&z=2&fbclid=abc&a=1#part'))
       .toBe('https://example.com/a?a=1&z=2');

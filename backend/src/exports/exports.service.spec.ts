@@ -1,6 +1,20 @@
-import { serializeCsv } from './exports.service';
+import { csvCell, serializeCsv } from './exports.service';
 
 describe('CSV serialization', () => {
+  it.each([
+    [undefined, ''],
+    [null, ''],
+    [0, '0'],
+    [false, 'false'],
+    ['plain text', 'plain text'],
+    ['a,b', '"a,b"'],
+    ['a"b', '"a""b"'],
+    ['a\rb', '"a\rb"'],
+    ['a\nb', '"a\nb"'],
+  ])('serializes a cell safely: %s', (value, expected) => {
+    expect(csvCell(value)).toBe(expected);
+  });
+
   it('quotes and escapes commas, quotes, and newlines', () => {
     expect(serializeCsv(['question'], [['why, "this"?\nnow']])).toBe('question\r\n"why, ""this""?\nnow"\r\n');
   });
