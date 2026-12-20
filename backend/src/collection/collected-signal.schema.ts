@@ -1,0 +1,38 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
+
+export type CollectedSignalDocument = HydratedDocument<CollectedSignal>;
+export enum ProcessingStatus { PENDING = 'PENDING', PROCESSING = 'PROCESSING', COMPLETED = 'COMPLETED', FAILED = 'FAILED', RETRYING = 'RETRYING', SKIPPED = 'SKIPPED' }
+
+@Schema({ timestamps: true, minimize: false })
+export class CollectedSignal {
+  @Prop({ required: true, index: true }) sourcePlatform: string;
+  @Prop({ required: true, index: true }) provider: string;
+  @Prop() sourceUrl?: string;
+  @Prop({ index: true }) canonicalUrl?: string;
+  @Prop() externalId?: string;
+  @Prop() title?: string;
+  @Prop() content?: string;
+  @Prop() snippet?: string;
+  @Prop({ index: true }) keyword?: string;
+  @Prop({ default: 'search_result' }) contentType: string;
+  @Prop() publishedAt?: Date;
+  @Prop({ required: true }) firstSeenAt: Date;
+  @Prop({ required: true, index: true }) lastSeenAt: Date;
+  @Prop() language?: string;
+  @Prop({ type: Object, default: {} }) metadata: Record<string, unknown>;
+  @Prop({ required: true, index: true }) contentHash: string;
+  @Prop({ required: true, unique: true, index: true }) identityKey: string;
+  @Prop({ enum: ProcessingStatus, default: ProcessingStatus.PENDING, index: true }) processingStatus: ProcessingStatus;
+  @Prop({ default: 1 }) normalizationVersion: number;
+  @Prop({ default: 0 }) attemptCount: number;
+  @Prop() workerId?: string;
+  @Prop() lockedAt?: Date;
+  @Prop() leaseExpiresAt?: Date;
+}
+
+export const CollectedSignalSchema = SchemaFactory.createForClass(CollectedSignal);
+CollectedSignalSchema.index({ sourcePlatform: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
+CollectedSignalSchema.index({ sourcePlatform: 1, canonicalUrl: 1 }, { unique: true, partialFilterExpression: { canonicalUrl: { $type: 'string' } } });
+CollectedSignalSchema.index({ contentHash: 1, lastSeenAt: -1 });
+CollectedSignalSchema.index({ processingStatus: 1, leaseExpiresAt: 1 });

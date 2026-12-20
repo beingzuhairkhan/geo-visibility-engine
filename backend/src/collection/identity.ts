@@ -1,0 +1,33 @@
+import { createHash } from 'node:crypto';
+
+export const NORMALIZATION_VERSION = 1;
+const TRACKING_KEYS = new Set(['fbclid', 'gclid', 'mc_cid', 'mc_eid', 'ref', 'ref_src']);
+
+export function normalizeUrl(input?: string | null): string | undefined {
+  if (!input?.trim()) return undefined;
+  try {
+    const url = new URL(input.trim());
+    url.hash = '';
+    url.hostname = url.hostname.toLowerCase();
+    if (url.protocol === 'http:') url.protocol = 'https:';
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^utm_/i.test(key) || TRACKING_KEYS.has(key.toLowerCase())) url.searchParams.delete(key);
+    }
+    url.searchParams.sort();
+    url.pathname = url.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') || '/';
+    return url.toString();
+  } catch { return undefined; }
+}
+
+export function contentHash(title?: string, content?: string, snippet?: string): string {
+  const text = [title, content, snippet]
+    .filter((value): value is string => Boolean(value?.trim()))
+    .map((value) => value.normalize('NFKC').replace(/&nbsp;|&#160;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim().toLocaleLowerCase('en'))
+    .join('\n');
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+export function stableSignalKey(sourcePlatform: string, externalId?: string, canonicalUrl?: string): string {
+  const identity = externalId?.trim() || normalizeUrl(canonicalUrl) || canonicalUrl?.trim() || 'missing-identity';
+  return createHash('sha256').update(`${sourcePlatform.toLowerCase()}\n${identity}`).digest('hex');
+}
