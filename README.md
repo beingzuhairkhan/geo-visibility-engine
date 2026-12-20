@@ -67,10 +67,6 @@ npm run dev:frontend
 npm run start:worker --workspace backend
 ```
 
-## Docker
-
-Set the required secrets in the shell or a local, untracked `.env`, then run `docker compose up --build`. Compose starts MongoDB, Redis, backend API, worker, and frontend. MongoDB/Redis are development defaults without authentication; use managed secured services in production. Production deployments must set TLS, secure cookies, exact CORS origin, private service networking and strong database/Redis credentials.
-
 ## Security notes
 
 The API uses HTTP-only refresh cookies, short-lived bearer access tokens, refresh token hashes and family revocation on reuse, double-submit CSRF checks for cookie mutations, Redis-backed global throttling, global validation, Helmet, exact-origin CORS and role guards. Provider fetches reject destinations outside fixed provider hosts and reject private DNS resolutions. Admin invitations issue a single-use setup token for out-of-band delivery. There is no configured email delivery service yet, so automated forgot-password email delivery is not available. Each signup creates a personal workspace; invitations join the inviter's workspace, and persisted resources and background jobs are workspace-scoped. Existing unscoped resources are assigned to the default workspace during startup migration. Platform administrators can access resources across all workspaces.
@@ -91,6 +87,5 @@ The initial product URL references are seeded inactive until an administrator ve
 - Generated content requires real collected evidence and a configured Groq key. Three drafts cannot be honestly generated without those prerequisites.
 - Unit tests include 59 cases across normalization, provider input, Groq validation, CSV serialization, and share-of-voice calculations. They do not cover all live MongoDB/Redis/BullMQ behavior.
 - The current task's tests, typecheck, builds, and hosted deployments were not run; verify them in CI before release. See `BUILD_LOG.md` for previously recorded environment checks.
-- Compose configuration validated with temporary process-only secrets. Docker image build/start and production deployment require verification where Docker Engine is available.
 
 Read `BUILD_LOG.md` before relying on any feature or verification claim.
