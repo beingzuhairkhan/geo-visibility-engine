@@ -11,40 +11,50 @@ import { CollectionRun, CollectionRunDocument } from './collection.schema';
 import { SerperIndexedSearchProvider } from '../data-sources/serper.provider';
 import { SerpApiProvider, SerpSurface } from '../data-sources/serpapi.provider';
 import { SignalObservation, SignalObservationDocument } from './signal-observation.schema';
+import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
 
 @Injectable()
 export class CollectionService {
   constructor(@InjectModel(CollectedSignal.name) private signals: Model<CollectedSignalDocument>, @InjectModel(CollectionRun.name) private runs: Model<CollectionRunDocument>, @InjectModel(SignalObservation.name) private observations: Model<SignalObservationDocument>, private serper: SerperIndexedSearchProvider, private serpapi: SerpApiProvider, @InjectQueue('collection-queue') private queue: Queue, @InjectQueue('analysis-queue') private analysisQueue: Queue) {}
   async enqueue(queries: string[], sources: string[], idempotencyKey?: string) {
-    const runId = idempotencyKey ? createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 40) : randomUUID();
+    const workspaceId = WorkspaceContext.currentWorkspaceId();
+    const runId = idempotencyKey ? createHash('sha256').update(`${workspaceId}:${idempotencyKey}`).digest('hex').slice(0, 40) : randomUUID();
     const existingRun = await this.runs.findOne({ runId }).lean();
-    if (existingRun && ['COMPLETED', 'PARTIAL', 'FAILED'].includes(existingRun.status)) return { runId, jobId: runId, status: existingRun.status.toLowerCase(), alreadyProcessed: true };
-    const job = await this.queue.add('collect', { runId, queries, sources }, { jobId: runId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
+    if (existingRun && ['COMPLETED', 'PARTIAL', 'FAILED'].includes(existingRun.status)) return { runId, jobId: `${workspaceId}-${runId}`, status: existingRun.status.toLowerCase(), alreadyProcessed: true };
+    const job = await this.queue.add('collect', { runId, queries, sources, workspaceId }, { jobId: `${workspaceId}-${runId}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
     return { runId, jobId: job.id, status: await job.getState() };
   }
-  async jobStatus(jobId: string) { const job = await this.queue.getJob(jobId); if (!job) return null; return { jobId: job.id, status: await job.getState(), progress: job.progress, failedReason: job.failedReason }; }
+  private canAccessJob(job: { data?: { workspaceId?: string } }) {
+    const scope = WorkspaceContext.filter();
+    return !scope || String(job.data?.workspaceId ?? DEFAULT_WORKSPACE_ID) === String(scope.workspaceId);
+  }
+  async jobStatus(jobId: string) { const job = await this.queue.getJob(jobId); if (!job || !this.canAccessJob(job)) return null; return { jobId: job.id, status: await job.getState(), progress: job.progress, failedReason: job.failedReason }; }
   async listJobs(page = 1, limit = 25, state = 'active') {
     const allowed = ['active', 'waiting', 'completed', 'failed', 'delayed', 'paused']; const safeState = allowed.includes(state) ? state : 'active';
     const safePage = Math.min(100000, Math.max(1, Math.floor(page) || 1)); const safeLimit = Math.min(100, Math.max(1, Math.floor(limit) || 25));
-    const start = (safePage - 1) * safeLimit; const jobs = await this.queue.getJobs([safeState as any], start, start + safeLimit - 1, true);
-    return { items: await Promise.all(jobs.map(async (job) => ({ jobId: job.id, name: job.name, status: await job.getState(), progress: job.progress, attemptsMade: job.attemptsMade, failedReason: job.failedReason, timestamp: job.timestamp }))), page: safePage, limit: safeLimit, state: safeState };
+    const jobs = await this.queue.getJobs([safeState as any], 0, 4999, true);
+    const scoped = jobs.filter((job) => this.canAccessJob(job));
+    const start = (safePage - 1) * safeLimit;
+    return { items: await Promise.all(scoped.slice(start, start + safeLimit).map(async (job) => ({ jobId: job.id, name: job.name, status: await job.getState(), progress: job.progress, attemptsMade: job.attemptsMade, failedReason: job.failedReason, timestamp: job.timestamp }))), total: scoped.length, page: safePage, limit: safeLimit, state: safeState };
   }
   async getSignal(id: string) { return this.signals.findById(id).lean(); }
-  async retryJob(jobId: string) { const job = await this.queue.getJob(jobId); if (!job) return null; const state = await job.getState(); if (state !== 'failed') return { jobId, status: state, retried: false }; await job.retry('failed'); return { jobId, status: 'waiting', retried: true }; }
+  async retryJob(jobId: string) { const job = await this.queue.getJob(jobId); if (!job || !this.canAccessJob(job)) return null; const state = await job.getState(); if (state !== 'failed') return { jobId, status: state, retried: false }; await job.retry('failed'); return { jobId, status: 'waiting', retried: true }; }
   async cancelJob(jobId: string) {
-    const job = await this.queue.getJob(jobId); if (!job) return null;
+    const job = await this.queue.getJob(jobId); if (!job || !this.canAccessJob(job)) return null;
     const state = await job.getState();
-    if (state === 'active') { await this.runs.updateOne({ runId: jobId }, { $set: { cancelRequested: true } }); return { jobId, status: 'cancelling' }; }
-    if (['waiting', 'delayed', 'paused', 'prioritized'].includes(state)) { await job.remove(); await this.runs.updateOne({ runId: jobId }, { $set: { status: 'CANCELLED', cancelRequested: false, completedAt: new Date() } }); return { jobId, status: 'cancelled' }; }
+    const runId = job.data.runId ?? jobId;
+    if (state === 'active') { await this.runs.updateOne({ runId }, { $set: { cancelRequested: true } }); return { jobId, status: 'cancelling' }; }
+    if (['waiting', 'delayed', 'paused', 'prioritized'].includes(state)) { await job.remove(); await this.runs.updateOne({ runId }, { $set: { status: 'CANCELLED', cancelRequested: false, completedAt: new Date() } }); return { jobId, status: 'cancelled' }; }
     return { jobId, status: state, cancelled: false };
   }
   async resumeJob(jobId: string) {
-    const previous = await this.queue.getJob(jobId); if (!previous) return null;
+    const previous = await this.queue.getJob(jobId); if (!previous || !this.canAccessJob(previous)) return null;
     const state = await previous.getState();
     if (!['failed', 'completed'].includes(state)) return { jobId, status: state, resumed: false };
-    if (state === 'failed') { await previous.retry('failed'); await this.runs.updateOne({ runId: jobId }, { $set: { status: 'RUNNING', cancelRequested: false }, $unset: { completedAt: 1 } }); return { jobId, status: 'waiting', resumed: true }; }
-    const runId = `${jobId}-resume-${Date.now()}`;
-    const job = await this.queue.add('collect', { ...previous.data, runId }, { jobId: runId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
+    if (state === 'failed') { await previous.retry('failed'); await this.runs.updateOne({ runId: previous.data.runId ?? jobId }, { $set: { status: 'RUNNING', cancelRequested: false }, $unset: { completedAt: 1 } }); return { jobId, status: 'waiting', resumed: true }; }
+    const runId = `${previous.data.runId ?? jobId}-resume-${Date.now()}`;
+    const resumedJobId = `${previous.data.workspaceId ?? DEFAULT_WORKSPACE_ID}-${runId}`;
+    const job = await this.queue.add('collect', { ...previous.data, runId }, { jobId: resumedJobId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
     return { jobId: job.id, status: await job.getState(), resumed: true };
   }
   async run(queries: string[], sources: string[], runId: string) {
@@ -95,7 +105,7 @@ export class CollectionService {
             const outcome = await this.signals.updateOne({ $or: identityFilters }, { $setOnInsert: { ...item, identityKey, contentHash: hash, firstSeenAt: now, processingStatus: 'PENDING', observationCount: 0 }, $set: { lastSeenAt: now, lastCollectedAt: now, provider: item.provider, keyword: query } }, { upsert: true });
             if (outcome.upsertedCount) {
               newRecords++;
-              await this.analysisQueue.add('analyze-signal', { signalId: String(outcome.upsertedId) }, { jobId: `signal-${outcome.upsertedId}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 5000 }, removeOnFail: false });
+              await this.analysisQueue.add('analyze-signal', { signalId: String(outcome.upsertedId), workspaceId: WorkspaceContext.currentWorkspaceId() }, { jobId: `signal-${WorkspaceContext.currentWorkspaceId()}-${outcome.upsertedId}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 5000 }, removeOnFail: false });
             } else duplicateRecords++;
           } catch (error: any) {
             if (error?.code === 11000) { duplicateRecords++; await this.signals.updateOne({ $or: identityFilters }, { $set: { lastSeenAt: now, lastCollectedAt: now } }); }

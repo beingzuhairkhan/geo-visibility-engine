@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import { workspaceScopePlugin } from '../auth/workspace-scope';
 
 export type CollectedSignalDocument = HydratedDocument<CollectedSignal>;
 export enum ProcessingStatus { PENDING = 'PENDING', PROCESSING = 'PROCESSING', COMPLETED = 'COMPLETED', FAILED = 'FAILED', RETRYING = 'RETRYING', SKIPPED = 'SKIPPED' }
@@ -25,7 +26,7 @@ export class CollectedSignal {
   @Prop() language?: string;
   @Prop({ type: Object, default: {} }) metadata: Record<string, unknown>;
   @Prop({ required: true, index: true }) contentHash: string;
-  @Prop({ required: true, unique: true, index: true }) identityKey: string;
+  @Prop({ required: true, index: true }) identityKey: string;
   @Prop({ enum: ProcessingStatus, default: ProcessingStatus.PENDING, index: true }) processingStatus: ProcessingStatus;
   @Prop({ default: 1 }) normalizationVersion: number;
   @Prop({ default: 0 }) attemptCount: number;
@@ -41,8 +42,10 @@ export class CollectedSignal {
 }
 
 export const CollectedSignalSchema = SchemaFactory.createForClass(CollectedSignal);
-CollectedSignalSchema.index({ sourcePlatform: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
-CollectedSignalSchema.index({ sourcePlatform: 1, canonicalUrl: 1 }, { unique: true, partialFilterExpression: { canonicalUrl: { $type: 'string' } } });
+CollectedSignalSchema.plugin(workspaceScopePlugin);
+CollectedSignalSchema.index({ workspaceId: 1, identityKey: 1 }, { unique: true });
+CollectedSignalSchema.index({ workspaceId: 1, sourcePlatform: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
+CollectedSignalSchema.index({ workspaceId: 1, sourcePlatform: 1, canonicalUrl: 1 }, { unique: true, partialFilterExpression: { canonicalUrl: { $type: 'string' } } });
 CollectedSignalSchema.index({ contentHash: 1, lastSeenAt: -1 });
-CollectedSignalSchema.index({ lastSeenAt: -1, contentHash: 1 });
+CollectedSignalSchema.index({ workspaceId: 1, lastSeenAt: -1, contentHash: 1 });
 CollectedSignalSchema.index({ processingStatus: 1, leaseExpiresAt: 1 });

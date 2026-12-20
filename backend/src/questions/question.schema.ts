@@ -1,8 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import { workspaceScopePlugin } from '../auth/workspace-scope';
 @Schema({ timestamps: true })
 export class QuestionGroup {
-  @Prop({ required: true, unique: true, index: true }) groupId: string;
+  @Prop({ required: true, index: true }) groupId: string;
   @Prop({ required: true, trim: true }) canonicalQuestion: string;
   @Prop({ required: true, index: true }) normalizedQuestion: string;
   @Prop({ type: [String], default: [] }) alternativeQuestions: string[];
@@ -24,7 +25,9 @@ export class QuestionGroup {
 }
 export type QuestionGroupDocument = HydratedDocument<QuestionGroup>;
 export const QuestionGroupSchema = SchemaFactory.createForClass(QuestionGroup);
-QuestionGroupSchema.index({ priorityScore: -1, latestDate: -1 });
+QuestionGroupSchema.plugin(workspaceScopePlugin);
+QuestionGroupSchema.index({ workspaceId: 1, groupId: 1 }, { unique: true });
+QuestionGroupSchema.index({ workspaceId: 1, priorityScore: -1, latestDate: -1 });
 
 @Schema({ timestamps: true })
 export class QuestionOccurrence {
@@ -33,7 +36,8 @@ export class QuestionOccurrence {
 }
 export type QuestionOccurrenceDocument = HydratedDocument<QuestionOccurrence>;
 export const QuestionOccurrenceSchema = SchemaFactory.createForClass(QuestionOccurrence);
-QuestionOccurrenceSchema.index({ groupId: 1, signalId: 1 }, { unique: true });
+QuestionOccurrenceSchema.plugin(workspaceScopePlugin);
+QuestionOccurrenceSchema.index({ workspaceId: 1, groupId: 1, signalId: 1 }, { unique: true });
 
 @Schema({ timestamps: true })
 export class QuestionGroupHistory {
@@ -44,4 +48,5 @@ export class QuestionGroupHistory {
 }
 export type QuestionGroupHistoryDocument = HydratedDocument<QuestionGroupHistory>;
 export const QuestionGroupHistorySchema = SchemaFactory.createForClass(QuestionGroupHistory);
-QuestionGroupHistorySchema.index({ groupId: 1, createdAt: -1 });
+QuestionGroupHistorySchema.plugin(workspaceScopePlugin);
+QuestionGroupHistorySchema.index({ workspaceId: 1, groupId: 1, createdAt: -1 });

@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { BullModule } from '@nestjs/bullmq';
@@ -21,6 +21,7 @@ import { IndexBootstrapService } from './database/index-bootstrap.service';
 import { SecurityModule } from './security/security.module';
 import { RedisThrottlerStorage } from './security/redis-throttler.storage';
 import { SchedulingModule } from './scheduling/scheduling.module';
+import { WorkspaceContextInterceptor } from './auth/workspace.interceptor';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -92,6 +93,6 @@ const envSchema = z.object({
     SchedulingModule,
     HealthModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, IndexBootstrapService],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, { provide: APP_INTERCEPTOR, useClass: WorkspaceContextInterceptor }, IndexBootstrapService],
 })
 export class AppModule {}

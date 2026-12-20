@@ -34,7 +34,7 @@ export class HealthController {
 
   @Get('ready') async ready() { return this.health(); }
 
-  @Get('metrics') @UseGuards(JwtAuthGuard, RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @Get('metrics') @UseGuards(JwtAuthGuard, RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN)
   async metrics() {
     const queues = await Promise.all([
       this.collectionQueue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed', 'paused'),

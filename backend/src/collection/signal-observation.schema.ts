@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import { workspaceScopePlugin } from '../auth/workspace-scope';
 @Schema({ timestamps: true })
 export class SignalObservation {
   @Prop({ required: true, index: true }) identityKey: string;
@@ -12,5 +13,6 @@ export class SignalObservation {
 }
 export type SignalObservationDocument = HydratedDocument<SignalObservation>;
 export const SignalObservationSchema = SchemaFactory.createForClass(SignalObservation);
-SignalObservationSchema.index({ identityKey: 1, runId: 1, provider: 1, keyword: 1 }, { unique: true });
+SignalObservationSchema.plugin(workspaceScopePlugin);
+SignalObservationSchema.index({ workspaceId: 1, identityKey: 1, runId: 1, provider: 1, keyword: 1 }, { unique: true });
 SignalObservationSchema.index({ observedAt: -1, provider: 1 });

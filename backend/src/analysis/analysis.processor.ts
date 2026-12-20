@@ -7,11 +7,14 @@ import { CollectedSignal, CollectedSignalDocument, ProcessingStatus } from '../c
 import { ANALYSIS_PROMPT_VERSION, GroqService } from '../ai/groq.service';
 import { QuestionGroup, QuestionGroupDocument, QuestionOccurrence, QuestionOccurrenceDocument } from '../questions/question.schema';
 import { createHash } from 'node:crypto';
+import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
 
 @Processor('analysis-queue', { concurrency: 2 })
 export class AnalysisProcessor extends WorkerHost {
   constructor(@InjectModel(CollectedSignal.name) private signals: Model<CollectedSignalDocument>, @InjectModel(QuestionGroup.name) private groups: Model<QuestionGroupDocument>, private groq: GroqService, @InjectQueue('question-grouping-queue') private grouping: Queue) { super(); }
-  async process(job: Job<{ signalId: string }>) {
+  async process(job: Job<{ signalId: string; workspaceId?: string }>) {
+    const workspaceId = job.data.workspaceId ?? DEFAULT_WORKSPACE_ID;
+    return WorkspaceContext.runWorkspace(workspaceId, async () => {
     const signal = await this.signals.findOneAndUpdate({ _id: job.data.signalId, processingStatus: { $in: [ProcessingStatus.PENDING, ProcessingStatus.FAILED, ProcessingStatus.RETRYING] } }, { $set: { processingStatus: ProcessingStatus.PROCESSING, workerId: String(job.id), lockedAt: new Date(), leaseExpiresAt: new Date(Date.now() + 120000) }, $inc: { attemptCount: 1 } }, { new: true });
     if (!signal) return { skipped: true, reason: 'already claimed or unavailable' };
     try {
@@ -21,20 +24,23 @@ export class AnalysisProcessor extends WorkerHost {
         const normalizedQuestion = question.normalize('NFKC').toLocaleLowerCase('en').replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim();
         if (normalizedQuestion.length < 8) continue;
         const groupId = createHash('sha256').update(normalizedQuestion).digest('hex').slice(0, 24);
-        await this.grouping.add('upsert-question', { groupId, normalizedQuestion, question, signalId: String(signal._id), platform: signal.sourcePlatform, sourceUrl: signal.sourceUrl, observedAt: signal.lastCollectedAt ?? signal.lastSeenAt, brands: result.analysis.brands, painPoints: result.analysis.painPoints, purchaseIntent: result.analysis.purchaseIntent }, { jobId: `${job.id}-${groupId}`, attempts: 3, backoff: { type: 'exponential', delay: 1000 } });
+        await this.grouping.add('upsert-question', { groupId, normalizedQuestion, question, signalId: String(signal._id), workspaceId, platform: signal.sourcePlatform, sourceUrl: signal.sourceUrl, observedAt: signal.lastCollectedAt ?? signal.lastSeenAt, brands: result.analysis.brands, painPoints: result.analysis.painPoints, purchaseIntent: result.analysis.purchaseIntent }, { jobId: `${job.id}-${groupId}`, attempts: 3, backoff: { type: 'exponential', delay: 1000 } });
       }
       return { analyzed: true, questions: result.analysis.questions.length, model: result.model, latencyMs: result.latencyMs };
     } catch (error) {
       await this.signals.updateOne({ _id: signal._id, workerId: String(job.id) }, { $set: { processingStatus: ProcessingStatus.FAILED }, $unset: { workerId: 1, lockedAt: 1, leaseExpiresAt: 1 } });
       throw error;
     }
+    });
   }
 }
 
 @Processor('question-grouping-queue', { concurrency: 4 })
 export class QuestionGroupingProcessor extends WorkerHost {
   constructor(@InjectModel(QuestionGroup.name) private groups: Model<QuestionGroupDocument>, @InjectModel(QuestionOccurrence.name) private occurrences: Model<QuestionOccurrenceDocument>, private groq: GroqService) { super(); }
-  async process(job: Job<{ groupId: string; normalizedQuestion: string; question: string; signalId: string; platform: string; sourceUrl?: string; observedAt?: Date; brands: string[]; painPoints: string[]; purchaseIntent: number }>) {
+  async process(job: Job<{ groupId: string; normalizedQuestion: string; question: string; signalId: string; workspaceId?: string; platform: string; sourceUrl?: string; observedAt?: Date; brands: string[]; painPoints: string[]; purchaseIntent: number }>) {
+    const workspaceId = job.data.workspaceId ?? DEFAULT_WORKSPACE_ID;
+    return WorkspaceContext.runWorkspace(workspaceId, async () => {
     const data = job.data;
     const exact = await this.groups.findOne({ normalizedQuestion: data.normalizedQuestion }).select('groupId').lean();
     let groupId = exact?.groupId ?? data.groupId;
@@ -63,5 +69,6 @@ export class QuestionGroupingProcessor extends WorkerHost {
     const priorityScore = frequencyScore * 35 + Math.min(sourceDiversity, 5) * 4 + (group?.purchaseIntentScore ?? 0) * 20 + recencyScore * 25;
     await this.groups.updateOne(query, { $set: { mentions, recencyScore, frequencyScore, sourceDiversity, priorityScore } });
     return { groupId };
+    });
   }
 }

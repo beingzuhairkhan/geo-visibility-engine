@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import { workspaceScopePlugin } from '../auth/workspace-scope';
 @Schema({ timestamps: true })
 export class ContentDraft {
   @Prop({ required: true, index: true }) questionGroupId: string;
@@ -14,11 +15,12 @@ export class ContentDraft {
 }
 export type ContentDraftDocument = HydratedDocument<ContentDraft>;
 export const ContentDraftSchema = SchemaFactory.createForClass(ContentDraft);
-ContentDraftSchema.index({ questionGroupId: 1, contentType: 1, createdAt: -1 });
+ContentDraftSchema.plugin(workspaceScopePlugin);
+ContentDraftSchema.index({ workspaceId: 1, questionGroupId: 1, contentType: 1, createdAt: -1 });
 
 @Schema({ timestamps: true })
 export class ContentOpportunity {
-  @Prop({ required: true, unique: true, index: true }) questionGroupId: string;
+  @Prop({ required: true, index: true }) questionGroupId: string;
   @Prop({ required: true }) targetQuestion: string;
   @Prop({ default: 'informational' }) intent: string;
   @Prop({ type: [String], default: [] }) painPoints: string[];
@@ -30,4 +32,6 @@ export class ContentOpportunity {
 }
 export type ContentOpportunityDocument = HydratedDocument<ContentOpportunity>;
 export const ContentOpportunitySchema = SchemaFactory.createForClass(ContentOpportunity);
-ContentOpportunitySchema.index({ opportunityScore: -1, updatedAt: -1 });
+ContentOpportunitySchema.plugin(workspaceScopePlugin);
+ContentOpportunitySchema.index({ workspaceId: 1, questionGroupId: 1 }, { unique: true });
+ContentOpportunitySchema.index({ workspaceId: 1, opportunityScore: -1, updatedAt: -1 });

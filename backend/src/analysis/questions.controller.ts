@@ -21,13 +21,13 @@ export class QuestionsController {
     return { items, total, page: safePage, limit: safeLimit, mentionMethod: 'unique source signals' };
   }
   @Get(':id') async get(@Param('id') id: string) { const group = await this.groups.findOne({ groupId: id }).lean(); if (!group) throw new NotFoundException('Question group not found'); return group; }
-  @Patch(':id') @UseGuards(RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.ANALYST) async rename(@Param('id') id: string, @Body() body: RenameQuestionDto, @Req() req: any) {
+  @Patch(':id') @UseGuards(RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN, UserRole.ANALYST) async rename(@Param('id') id: string, @Body() body: RenameQuestionDto, @Req() req: any) {
     const before = await this.groups.findOne({ groupId: id }); if (!before) throw new NotFoundException('Question group not found');
     const nextNormalized = body.canonicalQuestion.normalize('NFKC').toLocaleLowerCase('en').replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim();
     before.canonicalQuestion = body.canonicalQuestion.trim(); before.normalizedQuestion = nextNormalized; await before.save();
     await this.history.create({ groupId: id, action: 'RENAME', actorId: req.user.sub, details: { question: body.canonicalQuestion.trim() } }); return before;
   }
-  @Post(':id/merge') @UseGuards(RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.ANALYST) async merge(@Param('id') id: string, @Body() body: MergeQuestionDto, @Req() req: any) {
+  @Post(':id/merge') @UseGuards(RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN, UserRole.ANALYST) async merge(@Param('id') id: string, @Body() body: MergeQuestionDto, @Req() req: any) {
     if (id === body.targetGroupId) throw new NotFoundException('Source and target groups must differ');
     const [source, target] = await Promise.all([this.groups.findOne({ groupId: id }).lean(), this.groups.findOne({ groupId: body.targetGroupId }).lean()]);
     if (!source || !target) throw new NotFoundException('Question group not found');
@@ -37,7 +37,7 @@ export class QuestionsController {
     await this.groups.updateOne({ groupId: target.groupId }, { $set: { mentions: await this.occurrences.countDocuments({ groupId: target.groupId }) } });
     await this.history.create([{ groupId: id, action: 'MERGE', actorId: req.user.sub, details: { targetGroupId: target.groupId } }, { groupId: target.groupId, action: 'MERGE', actorId: req.user.sub, details: { sourceGroupId: id } }]); return { sourceGroupId: id, targetGroupId: target.groupId };
   }
-  @Post(':id/split') @UseGuards(RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.ANALYST) async split(@Param('id') id: string, @Body() body: SplitQuestionDto, @Req() req: any) {
+  @Post(':id/split') @UseGuards(RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN, UserRole.ANALYST) async split(@Param('id') id: string, @Body() body: SplitQuestionDto, @Req() req: any) {
     const source = await this.groups.findOne({ groupId: id }).lean(); if (!source) throw new NotFoundException('Question group not found');
     const signalIds = [...new Set(body.signalIds)]; const occurrences = await this.occurrences.find({ groupId: id, signalId: { $in: signalIds } }).limit(5000).lean();
     if (!occurrences.length) throw new NotFoundException('No matching signal occurrences to split');

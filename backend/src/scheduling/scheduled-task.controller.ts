@@ -14,7 +14,7 @@ class UpdateScheduleDto {
 
 @Controller('schedules')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+@Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN)
 export class ScheduledTaskController {
   constructor(private readonly schedules: ScheduledTaskService) {}
 

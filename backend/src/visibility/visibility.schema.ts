@@ -1,17 +1,20 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import { workspaceScopePlugin } from '../auth/workspace-scope';
 @Schema({ timestamps: true })
 export class BenchmarkQuestion {
-  @Prop({ required: true, unique: true, index: true }) questionId: string;
+  @Prop({ required: true, index: true }) questionId: string;
   @Prop({ required: true }) question: string;
   @Prop({ required: true, index: true }) setVersion: string;
   @Prop({ default: true }) enabled: boolean;
 }
 export type BenchmarkQuestionDocument = HydratedDocument<BenchmarkQuestion>;
 export const BenchmarkQuestionSchema = SchemaFactory.createForClass(BenchmarkQuestion);
+BenchmarkQuestionSchema.plugin(workspaceScopePlugin);
+BenchmarkQuestionSchema.index({ workspaceId: 1, questionId: 1 }, { unique: true });
 @Schema({ timestamps: true })
 export class VisibilityRun {
-  @Prop({ required: true, unique: true, index: true }) runId: string;
+  @Prop({ required: true, index: true }) runId: string;
   @Prop({ required: true, index: true }) runDate: Date;
   @Prop({ required: true }) modelProvider: string;
   @Prop({ required: true }) model: string;
@@ -21,6 +24,8 @@ export class VisibilityRun {
 }
 export type VisibilityRunDocument = HydratedDocument<VisibilityRun>;
 export const VisibilityRunSchema = SchemaFactory.createForClass(VisibilityRun);
+VisibilityRunSchema.plugin(workspaceScopePlugin);
+VisibilityRunSchema.index({ workspaceId: 1, runId: 1 }, { unique: true });
 @Schema({ timestamps: true })
 export class VisibilityResult {
   @Prop({ required: true, index: true }) runId: string;
@@ -43,5 +48,6 @@ export class VisibilityResult {
 }
 export type VisibilityResultDocument = HydratedDocument<VisibilityResult>;
 export const VisibilityResultSchema = SchemaFactory.createForClass(VisibilityResult);
-VisibilityResultSchema.index({ runId: 1, questionId: 1, modelProvider: 1, model: 1 }, { unique: true });
-VisibilityResultSchema.index({ measuredAt: -1, modelProvider: 1, model: 1 });
+VisibilityResultSchema.plugin(workspaceScopePlugin);
+VisibilityResultSchema.index({ workspaceId: 1, runId: 1, questionId: 1, modelProvider: 1, model: 1 }, { unique: true });
+VisibilityResultSchema.index({ workspaceId: 1, measuredAt: -1, modelProvider: 1, model: 1 });

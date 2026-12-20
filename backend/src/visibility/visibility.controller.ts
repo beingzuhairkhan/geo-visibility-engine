@@ -6,7 +6,7 @@ import { VisibilityService } from './visibility.service';
 @Controller('visibility') @UseGuards(JwtAuthGuard, RolesGuard)
 export class VisibilityController {
   constructor(private visibility: VisibilityService) {}
-  @Post('run') @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.ANALYST) run() { return this.visibility.enqueue(); }
+  @Post('run') @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN, UserRole.ANALYST) run() { return this.visibility.enqueue(); }
   @Get('jobs/:id') async job(@Param('id') id: string) { const job = await this.visibility.jobStatus(id); if (!job) throw new NotFoundException('Visibility job not found'); return job; }
   @Get('runs') history() { return this.visibility.history(); }
   @Get('results') results(@Query('runId') runId?: string) { return this.visibility.resultsFor(runId); }

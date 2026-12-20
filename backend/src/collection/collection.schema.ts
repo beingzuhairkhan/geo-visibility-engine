@@ -1,8 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import { workspaceScopePlugin } from '../auth/workspace-scope';
 @Schema({ timestamps: true })
 export class CollectionRun {
-  @Prop({ required: true, unique: true, index: true }) runId: string;
+  @Prop({ required: true, index: true }) runId: string;
   @Prop({ required: true, index: true }) startedAt: Date;
   @Prop() completedAt?: Date;
   @Prop({ enum: ['RUNNING', 'COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'], default: 'RUNNING', index: true }) status: string;
@@ -16,3 +17,5 @@ export class CollectionRun {
 }
 export type CollectionRunDocument = HydratedDocument<CollectionRun>;
 export const CollectionRunSchema = SchemaFactory.createForClass(CollectionRun);
+CollectionRunSchema.plugin(workspaceScopePlugin);
+CollectionRunSchema.index({ workspaceId: 1, runId: 1 }, { unique: true });

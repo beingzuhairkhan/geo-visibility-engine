@@ -10,6 +10,6 @@ export class AnalysisRecoveryController {
   constructor(private readonly recovery: AnalysisRecoveryScheduler) {}
 
   @Post('run')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN)
   run() { return this.recovery.recover(); }
 }

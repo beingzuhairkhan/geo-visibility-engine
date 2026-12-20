@@ -6,6 +6,7 @@ import { CronJob } from 'cron';
 import { Model } from 'mongoose';
 import { Queue } from 'bullmq';
 import { CollectedSignal, CollectedSignalDocument, ProcessingStatus } from '../collection/collected-signal.schema';
+import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
 
 @Injectable()
 export class AnalysisScheduler {
@@ -16,11 +17,12 @@ export class AnalysisScheduler {
     private readonly scheduler: SchedulerRegistry,
   ) {}
 
-  configureSchedule(cronExpression: string, timeZone: string, enabled: boolean) {
-    if (this.scheduler.doesExist('cron', 'scheduled-analysis')) this.scheduler.deleteCronJob('scheduled-analysis');
+  configureSchedule(cronExpression: string, timeZone: string, enabled: boolean, workspaceId = DEFAULT_WORKSPACE_ID) {
+    const name = `scheduled-analysis-${workspaceId}`;
+    if (this.scheduler.doesExist('cron', name)) this.scheduler.deleteCronJob(name);
     if (!enabled) return;
-    const job = CronJob.from({ cronTime: cronExpression, timeZone, onTick: () => void this.enqueuePending().catch((error) => this.logger.error(`Scheduled analysis failed: ${error instanceof Error ? error.message : 'unknown error'}`)) });
-    this.scheduler.addCronJob('scheduled-analysis', job);
+    const job = CronJob.from({ cronTime: cronExpression, timeZone, onTick: () => void WorkspaceContext.runWorkspace(workspaceId, () => this.enqueuePending()).catch((error) => this.logger.error(`Scheduled analysis failed: ${error instanceof Error ? error.message : 'unknown error'}`)) });
+    this.scheduler.addCronJob(name, job);
     job.start();
   }
 
@@ -30,8 +32,9 @@ export class AnalysisScheduler {
     }).select('_id').sort({ createdAt: 1 }).limit(500).lean();
     let queued = 0;
     for (const signal of signals) {
-      const job = await this.queue.add('analyze-signal', { signalId: String(signal._id) }, {
-        jobId: `signal-${signal._id}`,
+      const workspaceId = WorkspaceContext.currentWorkspaceId() ?? DEFAULT_WORKSPACE_ID;
+      const job = await this.queue.add('analyze-signal', { signalId: String(signal._id), workspaceId }, {
+        jobId: `signal-${workspaceId}-${signal._id}`,
         attempts: 3,
         backoff: { type: 'exponential', delay: 2000 },
         removeOnComplete: { age: 86400, count: 5000 },

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { CronJob } from 'cron';
 import { ExportsService } from './exports.service';
+import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
 
 @Injectable()
 export class ExportsScheduler implements OnModuleInit {
@@ -10,14 +11,15 @@ export class ExportsScheduler implements OnModuleInit {
   constructor(private readonly config: ConfigService, private readonly scheduler: SchedulerRegistry, private readonly exports: ExportsService) {}
 
   onModuleInit() {
-    this.configureSchedule(this.config.get<string>('EXPORT_CRON') ?? '0 5 * * 0', this.config.get<string>('APP_TIMEZONE') ?? 'Asia/Kolkata', true);
+    this.configureSchedule(this.config.get<string>('EXPORT_CRON') ?? '0 5 * * 0', this.config.get<string>('APP_TIMEZONE') ?? 'Asia/Kolkata', true, DEFAULT_WORKSPACE_ID);
   }
 
-  configureSchedule(cronExpression: string, timeZone: string, enabled: boolean) {
-    if (this.scheduler.doesExist('cron', 'weekly-output-exports')) this.scheduler.deleteCronJob('weekly-output-exports');
+  configureSchedule(cronExpression: string, timeZone: string, enabled: boolean, workspaceId = DEFAULT_WORKSPACE_ID) {
+    const name = `weekly-output-exports-${workspaceId}`;
+    if (this.scheduler.doesExist('cron', name)) this.scheduler.deleteCronJob(name);
     if (!enabled) return;
-    const job = CronJob.from({ cronTime: cronExpression, timeZone, onTick: () => void this.generate().catch((error) => this.logger.error(`Scheduled output export failed: ${error instanceof Error ? error.message : 'unknown error'}`)) });
-    this.scheduler.addCronJob('weekly-output-exports', job);
+    const job = CronJob.from({ cronTime: cronExpression, timeZone, onTick: () => void WorkspaceContext.runWorkspace(workspaceId, () => this.generate()).catch((error) => this.logger.error(`Scheduled output export failed: ${error instanceof Error ? error.message : 'unknown error'}`)) });
+    this.scheduler.addCronJob(name, job);
     job.start();
   }
 

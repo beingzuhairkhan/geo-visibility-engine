@@ -15,21 +15,27 @@ class SetupPasswordDto { @IsString() setupToken: string; @IsString() @MinLength(
 class ForgotPasswordDto { @IsEmail() email: string; }
 class ResetPasswordDto { @IsString() @MinLength(32) token: string; @IsString() @MinLength(12) password: string; }
 
-@Controller('audit-logs') @UseGuards(JwtAuthGuard, RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+@Controller('audit-logs') @UseGuards(JwtAuthGuard, RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN)
 export class AuditLogsController {
   constructor(private auth: AuthService) {}
   @Get() list(@Query('page') page = '1', @Query('limit') limit = '25', @Query('actorId') actorId?: string, @Query('action') action?: string, @Query('from') from?: string, @Query('to') to?: string) { return this.auth.listAudit({ page: Number(page), limit: Number(limit), actorId, action, from, to }); }
 }
 
-@Controller('users') @UseGuards(JwtAuthGuard, RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+@Controller('users') @UseGuards(JwtAuthGuard, RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN)
 export class UsersController {
   constructor(private auth: AuthService) {}
   @Get() list() { return this.auth.listUsers(); }
-  @Post() create(@Body() body: CreateUserDto, @Req() req: any) { return this.auth.createUser(body, req.user.sub, req.user.role); }
+  @Post() create(@Body() body: CreateUserDto, @Req() req: any) { return this.auth.createUser(body, req.user.sub, req.user.role, req.user.workspaceId); }
   @Get(':id') get(@Param('id') id: string) { return this.auth.getUser(id); }
   @Patch(':id') update(@Param('id') id: string, @Body() body: UpdateUserDto, @Req() req: any) { return this.auth.updateUser(id, body, req.user.sub); }
-  @Patch(':id/role') @Roles(UserRole.SUPER_ADMIN) role(@Param('id') id: string, @Body() body: RoleDto, @Req() req: any) { return this.auth.setRole(id, body.role, req.user.sub); }
+  @Patch(':id/role') @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER) role(@Param('id') id: string, @Body() body: RoleDto, @Req() req: any) { return this.auth.setRole(id, body.role, req.user.sub, req.user.role); }
   @Patch(':id/status') status(@Param('id') id: string, @Body() body: StatusDto, @Req() req: any) { return this.auth.setActive(id, body.active, req.user.sub, req.user.sub === id); }
+}
+
+@Controller('workspaces') @UseGuards(JwtAuthGuard)
+export class WorkspacesController {
+  constructor(private auth: AuthService) {}
+  @Get('me') current(@Req() req: any) { return this.auth.getWorkspace(req.user.workspaceId); }
 }
 
 @Controller('auth') @UseGuards(JwtAuthGuard)
