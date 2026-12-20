@@ -41,6 +41,14 @@ Planned structure: `backend/` for NestJS API and BullMQ worker, `frontend/` for 
 - `Idempotency-Key` is supported for duplicate-trigger prevention. A job status endpoint reports queue state and progress. The collection processor calls the existing atomic signal upsert service, so retried jobs do not create additional unique signals.
 - Backend typecheck and Nest production build passed after this change. No Redis-backed worker execution was tested because service availability was not verified. The processor is currently loaded in the API process; a separately deployable worker entrypoint and scheduler lock are still missing.
 
+## Frontend authentication and collection slice
+
+- Added `/login` with authenticated login and administrator-managed account messaging. The overview route checks the session, redirects unauthenticated users, and keeps access tokens in React memory (refresh tokens remain HTTP-only cookies).
+- Added a CSRF token bootstrap endpoint so the browser can obtain a double-submit token even when the API and frontend have different origins; all state-changing refresh/logout calls send the token header.
+- Replaced placeholder collection history with API-backed signal counts and actual recent run data. Added a manual collection form that queues a BullMQ task and polls the task status. Metrics that have no backend implementation remain explicitly unavailable.
+- Added `NEXT_PUBLIC_API_URL` to `.env.example`. Production refresh cookies use `Secure; SameSite=None`; deployment must still configure strict CORS and HTTPS.
+- Backend typecheck/build and frontend typecheck/build passed. These are compile checks only; login, cookies, collection, MongoDB and Redis were not exercised end-to-end.
+
 ## Work completed in the initial build slice
 
 - Added npm workspaces for `backend/` and `frontend/`, a local MongoDB/Redis Compose file, and an environment template with no credentials.
