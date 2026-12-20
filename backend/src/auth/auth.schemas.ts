@@ -9,6 +9,7 @@ export class User {
   @Prop({ required: true, trim: true }) name: string;
   @Prop({ enum: UserRole, default: UserRole.VIEWER, index: true }) role: UserRole;
   @Prop({ default: true, index: true }) active: boolean;
+  @Prop({ default: 0, required: true }) authVersion: number;
 }
 export type UserDocument = HydratedDocument<User>;
 export const UserSchema = SchemaFactory.createForClass(User);

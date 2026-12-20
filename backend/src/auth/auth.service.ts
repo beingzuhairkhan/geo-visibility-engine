@@ -30,7 +30,7 @@ export class AuthService {
   }
   private async issue(user: UserDocument, familyId: string = randomUUID()) {
     const jti = randomUUID();
-    const accessToken = await this.jwt.signAsync({ sub: user.id, role: user.role, typ: 'access' }, { secret: process.env.JWT_ACCESS_SECRET, expiresIn: (process.env.JWT_ACCESS_EXPIRES_IN || '15m') as JwtSignOptions['expiresIn'], issuer: 'pilgrim-geo', audience: 'pilgrim-geo-api' });
+    const accessToken = await this.jwt.signAsync({ sub: user.id, role: user.role, ver: user.authVersion ?? 0, typ: 'access' }, { secret: process.env.JWT_ACCESS_SECRET, expiresIn: (process.env.JWT_ACCESS_EXPIRES_IN || '15m') as JwtSignOptions['expiresIn'], issuer: 'pilgrim-geo', audience: 'pilgrim-geo-api' });
     const refreshToken = await this.jwt.signAsync({ sub: user.id, jti, familyId, typ: 'refresh' }, { secret: process.env.JWT_REFRESH_SECRET, expiresIn: (process.env.JWT_REFRESH_EXPIRES_IN || '30d') as JwtSignOptions['expiresIn'], issuer: 'pilgrim-geo', audience: 'pilgrim-geo-refresh' });
     const decoded = this.jwt.decode(refreshToken) as { exp: number };
     await this.tokens.create({ userId: user._id, jti, familyId, tokenHash: await bcrypt.hash(refreshToken, 12), expiresAt: new Date(decoded.exp * 1000) });
@@ -59,6 +59,7 @@ export class AuthService {
     if (!Types.ObjectId.isValid(sessionId)) throw new NotFoundException('Session not found');
     const result = await this.tokens.updateOne({ _id: sessionId, userId }, { $set: { revoked: true } });
     if (!result.matchedCount) throw new NotFoundException('Session not found');
+    await this.users.updateOne({ _id: userId }, { $inc: { authVersion: 1 } });
     await this.audit.create({ actorId: userId, action: 'auth.session_revoked', targetId: sessionId }); return { ok: true };
   }
   async me(id: string) { const user = await this.users.findById(id); if (!user || !user.active) throw new UnauthorizedException(); return { id: user.id, email: user.email, name: user.name, role: user.role }; }
@@ -94,20 +95,20 @@ export class AuthService {
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('User not found');
     const user = await this.users.findByIdAndUpdate(id, { $set: { role } }, { new: true }).select('email name role active');
     if (!user) throw new NotFoundException('User not found');
-    await this.tokens.updateMany({ userId: id }, { $set: { revoked: true } });
+    await this.tokens.updateMany({ userId: id }, { $set: { revoked: true } }); await this.users.updateOne({ _id: id }, { $inc: { authVersion: 1 } });
     await this.audit.create({ actorId, action: 'user.role_changed', targetId: id, metadata: { role } }); return user;
   }
   async setActive(id: string, active: boolean, actorId: string, self: boolean) {
     if (self && !active) throw new BadRequestException('You cannot deactivate your own account');
     const user = await this.users.findByIdAndUpdate(id, { $set: { active } }, { new: true }).select('email name role active');
     if (!user) throw new NotFoundException('User not found');
-    if (!active) await this.tokens.updateMany({ userId: id }, { $set: { revoked: true } });
+    if (!active) { await this.tokens.updateMany({ userId: id }, { $set: { revoked: true } }); await this.users.updateOne({ _id: id }, { $inc: { authVersion: 1 } }); }
     await this.audit.create({ actorId, action: active ? 'user.activated' : 'user.deactivated', targetId: id }); return user;
   }
   async changePassword(id: string, currentPassword: string, newPassword: string) {
     const user = await this.users.findById(id).select('+passwordHash');
     if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) throw new UnauthorizedException('Current password is invalid');
-    user.passwordHash = await bcrypt.hash(newPassword, 12); await user.save(); await this.logoutForUser(id);
+    user.passwordHash = await bcrypt.hash(newPassword, 12); user.authVersion += 1; await user.save(); await this.logoutForUser(id);
     await this.audit.create({ actorId: id, action: 'auth.password_changed' }); return { ok: true };
   }
   async activateWithSetupToken(token: string, password: string) {
@@ -145,6 +146,7 @@ export class AuthService {
     const reset = await this.resets.findOneAndUpdate({ tokenHash, used: false, expiresAt: { $gt: new Date() } }, { $set: { used: true } }, { new: true });
     if (!reset) throw new UnauthorizedException('Invalid or expired reset token');
     await this.users.updateOne({ _id: reset.userId }, { $set: { passwordHash: await bcrypt.hash(password, 12) } });
+    await this.users.updateOne({ _id: reset.userId }, { $inc: { authVersion: 1 } });
     await this.logoutForUser(String(reset.userId));
     await this.audit.create({ actorId: String(reset.userId), action: 'auth.password_reset' });
     return { ok: true };
