@@ -37,6 +37,22 @@ export class CollectionService {
     let recordsCollected = 0, newRecords = 0, duplicateRecords = 0; const errors: string[] = [];
     for (const query of queries) {
       for (const source of sources) try {
+        if (source === 'google_trends') {
+          const points = await this.serpapi.trends(query);
+          for (const point of points) {
+            const date = point.timestamp ? new Date(point.timestamp * 1000) : new Date(point.date);
+            if (Number.isNaN(date.getTime())) continue;
+            const now = new Date();
+            const identityKey = stableSignalKey('google_trends', undefined, `${query}:${date.toISOString()}`, `${point.query}:${point.interest ?? 'null'}`);
+            const hash = contentHash(point.query, undefined, `${date.toISOString()} ${point.interest ?? 'null'}`);
+            await this.signals.updateOne({ identityKey }, { $setOnInsert: { sourcePlatform: 'google_trends', provider: 'serpapi', collectionMethod: 'google_trends', keyword: query, title: point.query, contentType: 'search_interest_timeseries', metadata: { dataNature: 'normalized_search_interest_index', interest: point.interest, date: date.toISOString(), sourceNote: 'Search interest index; not search volume or discussion count' }, identityKey, contentHash: hash, firstSeenAt: now, observationCount: 0, processingStatus: 'COMPLETED' }, $set: { lastSeenAt: now, lastCollectedAt: now } }, { upsert: true });
+            await this.observations.updateOne({ identityKey, runId, provider: 'serpapi', keyword: query }, { $setOnInsert: { identityKey, runId, provider: 'serpapi', collectionMethod: 'google_trends', keyword: query, observedAt: now, contentHash: hash } }, { upsert: true });
+            const observationCount = await this.observations.countDocuments({ identityKey });
+            await this.signals.updateOne({ identityKey }, { $set: { observationCount } });
+          }
+          recordsCollected += points.length;
+          continue;
+        }
         const results = source === 'serper' ? await this.serper.search(query) : await this.serpapi.search(source as SerpSurface, query); recordsCollected += results.length;
         for (const item of results) {
           const now = new Date();
