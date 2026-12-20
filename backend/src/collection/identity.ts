@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-export const NORMALIZATION_VERSION = 1;
+export const NORMALIZATION_VERSION = 2;
 const TRACKING_KEYS = new Set(['fbclid', 'gclid', 'mc_cid', 'mc_eid', 'ref', 'ref_src']);
 
 export function normalizeUrl(input?: string | null): string | undefined {
@@ -22,9 +22,11 @@ export function normalizeUrl(input?: string | null): string | undefined {
 }
 
 export function contentHash(title?: string, content?: string, snippet?: string): string {
-  const text = [title, content, snippet]
-    .filter((value): value is string => Boolean(value?.trim()))
-    .map((value) => value.normalize('NFKC').replace(/&nbsp;|&#160;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim().toLocaleLowerCase('en'))
+  const fields: Array<[string, string | undefined]> = [['title', title], ['content', content], ['snippet', snippet]];
+  const text = fields
+    .flatMap(([field, value]) => value?.trim()
+      ? [`${field}:${value.normalize('NFKC').replace(/&nbsp;|&#160;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim().toLocaleLowerCase('en')}`]
+      : [])
     .join('\n');
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
-import { ThrottlerStorage, ThrottlerStorageRecord } from '@nestjs/throttler';
+import { ThrottlerStorage } from '@nestjs/throttler';
 import { Queue } from 'bullmq';
 
 const INCREMENT_SCRIPT = `
@@ -20,12 +20,18 @@ return { hits, expires, 0, 0 }
 
 @Injectable()
 export class RedisThrottlerStorage implements ThrottlerStorage {
+  private readonly registeredClients = new WeakSet<object>();
   constructor(@InjectQueue('throttler-storage') private readonly queue: Queue) {}
 
-  async increment(key: string, ttl: number, limit: number, blockDuration: number, throttlerName: string): Promise<ThrottlerStorageRecord> {
+  async increment(key: string, ttl: number, limit: number, blockDuration: number, throttlerName: string): Promise<{ totalHits: number; timeToExpire: number; isBlocked: boolean; timeToBlockExpire: number }> {
     const redis = await this.queue.client;
+    if (!this.registeredClients.has(redis)) {
+      redis.defineCommand('geoRateLimit', { numberOfKeys: 2, lua: INCREMENT_SCRIPT });
+      this.registeredClients.add(redis);
+    }
     const baseKey = `geo:throttle:${throttlerName}:${key}`;
-    const result = await redis.eval(INCREMENT_SCRIPT, 2, `${baseKey}:window`, `${baseKey}:block`, ttl, limit, blockDuration) as [number, number, number, number];
+    const result = await redis.runCommand('geoRateLimit', [`${baseKey}:window`, `${baseKey}:block`, ttl, limit, blockDuration]);
+    if (!Array.isArray(result) || result.length < 4) throw new Error('Redis rate-limit script returned an invalid response');
     return {
       totalHits: Number(result[0]),
       timeToExpire: Math.max(0, Number(result[1])),

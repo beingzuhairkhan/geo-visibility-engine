@@ -2,8 +2,8 @@ import { calculateShareOfVoice } from './share-of-voice';
 
 describe('share of voice', () => {
   it.each([
-    ['trims configured brand names', ' Pilgrim ', ['pilgrim'], 1],
-    ['trims and folds answer brand names', 'Pilgrim', [' PILGRIM '], 1],
+    ['trims configured brand names', ' Pilgrim ', [['pilgrim']], 1],
+    ['trims and folds answer brand names', 'Pilgrim', [[' PILGRIM ']], 1],
     ['does not count empty valid answers as mentions', 'Pilgrim', [[]], 0],
     ['retains duplicate configured brand rows', 'Pilgrim', [['Pilgrim']], 1],
     ['ignores case-mismatched whitespace-only brands', 'Pilgrim', [['   ']], 0],

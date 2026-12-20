@@ -96,10 +96,11 @@ export function workspaceScopePlugin(schema: MongooseSchema) {
       this.set('workspaceId', WorkspaceContext.writeWorkspaceId(workspaceId));
     }
   });
-  schema.pre('insertMany', function(next, documents) {
+  schema.pre('insertMany', function(...args: unknown[]) {
+    const documents = args.find((value): value is Record<string, unknown>[] => Array.isArray(value));
+    if (!documents) return;
     for (const document of documents) {
       document.workspaceId = WorkspaceContext.writeWorkspaceId(document.workspaceId);
     }
-    next();
   });
 }

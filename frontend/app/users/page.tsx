@@ -85,4 +85,5 @@ function Users() {
       </div></article>)}
     </section>
   </main>;
+}
 export default function Page() { return <Protected><Users /></Protected>; }

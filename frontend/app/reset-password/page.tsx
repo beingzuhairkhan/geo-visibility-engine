@@ -1,11 +1,17 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
 
 export default function ResetPasswordPage() {
+  return <Suspense fallback={<main className="login-shell"><div className="login-card">Loading password reset…</div></main>}>
+    <ResetPasswordForm />
+  </Suspense>;
+}
+
+function ResetPasswordForm() {
   const search = useSearchParams();
   const token = search.get('token') ?? '';
   const [message, setMessage] = useState('');

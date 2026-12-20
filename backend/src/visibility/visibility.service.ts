@@ -23,7 +23,7 @@ const QUESTIONS = [
 export class VisibilityService {
   constructor(@InjectModel(BenchmarkQuestion.name) private questions: Model<BenchmarkQuestionDocument>, @InjectModel(VisibilityRun.name) private runs: Model<VisibilityRunDocument>, @InjectModel(VisibilityResult.name) private results: Model<any>, @InjectQueue('visibility-queue') private queue: Queue, private config: ConfigService, @Inject(VISIBILITY_ANSWER_PROVIDER) private readonly provider: VisibilityAnswerProvider) {}
   async seedQuestionSet() { for (let i = 0; i < QUESTIONS.length; i++) await this.questions.updateOne({ questionId: `hair-care-v1-${i + 1}` }, { $setOnInsert: { questionId: `hair-care-v1-${i + 1}`, question: QUESTIONS[i], setVersion: 'hair-care-v1', enabled: true } }, { upsert: true }); }
-  async enqueue(runId = randomUUID()) {
+  async enqueue(runId: string = randomUUID()) {
     const workspaceId = WorkspaceContext.currentWorkspaceId();
     const jobId = `${workspaceId}-${runId}`;
     const existing = await this.queue.getJob(jobId);

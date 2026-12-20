@@ -30,7 +30,7 @@ export class AuthService {
       await this.workspaces.updateOne({ _id: workspaceId }, { $set: { ownerId: admin._id } });
     }
     await this.users.updateMany({ workspaceId: { $exists: false } }, { $set: { workspaceId } });
-    await this.users.updateMany({ role: 'ANALYST' }, { $set: { role: UserRole.MEMBER }, $inc: { authVersion: 1 } });
+    await this.connection.collection('users').updateMany({ role: 'ANALYST' }, { $set: { role: UserRole.MEMBER }, $inc: { authVersion: 1 } });
     const legacyCollections = [
       'auditlogs', 'brands', 'competitors', 'products', 'collectedsignals', 'collectionruns',
       'signalobservations', 'pipelineexecutions', 'questiongroups', 'questionoccurrences',
