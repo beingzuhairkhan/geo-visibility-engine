@@ -1,4 +1,6 @@
 'use client';
+
+import { AppSidebar } from '../sidebar';
 import { useCallback, useEffect, useState } from 'react';
 import { Protected, useAuth } from '../auth';
 import { FormEvent } from 'react';
@@ -99,7 +101,7 @@ function Settings() {
   }
   const canManageSchedules = user?.role === 'SUPER_ADMIN' || user?.role === 'OWNER' || user?.role === 'ADMIN';
   return <main className="shell">
-    <aside className="sidebar"><div className="brand">pilgrim<span> / visibility</span></div><nav><a href="/">Overview</a><a href="/analytics">Analytics</a><a href="/reports">Reports</a><a className="active" href="/settings">Settings</a><a href="/questions">Questions &amp; Signals</a><a href="/sources">Sources</a><a href="/visibility">AI Visibility</a><a href="/content">Content</a></nav></aside>
+    <AppSidebar />
     <section className="main"><header><div><p className="eyebrow">CONFIGURATION</p><h1>Settings</h1></div><button onClick={() => void load()} disabled={busy}>{busy ? 'Checking…' : 'Refresh status'}</button></header>
       <p>Credential presence only; this does not verify provider API access.</p>{error && <p role="alert">{error}</p>}{accountMessage && <p role="status">{accountMessage}</p>}
       {busy && !health && <p role="status">Loading integration status…</p>}

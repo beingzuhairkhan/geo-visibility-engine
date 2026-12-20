@@ -1,5 +1,7 @@
 'use client';
 
+import { AppSidebar } from '../sidebar';
+
 import { useCallback, useEffect, useState } from 'react';
 import { Protected, useAuth } from '../auth';
 
@@ -66,9 +68,7 @@ function Visibility() {
   }
 
   return <main className="shell">
-    <aside className="sidebar"><div className="brand">pilgrim<span> / visibility</span></div><nav>
-      <a href="/">Overview</a><a href="/questions">Questions &amp; Signals</a><a href="/sources">Sources</a><a className="active" href="/visibility">AI Visibility</a><a href="/content">Content</a>
-    </nav></aside>
+    <AppSidebar />
     <section className="main">
       <header><div><p className="eyebrow">BENCHMARKS</p><h1>AI Visibility</h1></div><div className="actions"><button disabled={loading} onClick={() => void load()}>{loading ? 'Loading…' : 'Refresh'}</button><button disabled={busy} onClick={() => void run()}>{busy ? 'Running…' : 'Run Groq benchmark'}</button></div></header>
       {error && <p role="alert" className="form-error">{error}</p>}

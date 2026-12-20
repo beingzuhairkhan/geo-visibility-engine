@@ -1,4 +1,6 @@
 'use client';
+
+import { AppSidebar } from '../sidebar';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Protected, useAuth } from '../auth';
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
@@ -70,7 +72,7 @@ function Users() {
   const canManage = user?.role === 'SUPER_ADMIN' || user?.role === 'OWNER' || user?.role === 'ADMIN';
   const canAssignRole = user?.role === 'SUPER_ADMIN' || user?.role === 'OWNER';
   return <main className="shell">
-    <aside className="sidebar"><div className="brand">pilgrim<span> / visibility</span></div><nav><a href="/">Overview</a><a href="/questions">Questions &amp; Signals</a><a href="/sources">Sources</a><a href="/visibility">AI Visibility</a><a href="/content">Content</a><a className="active" href="/users">User Management</a></nav></aside>
+    <AppSidebar />
     <section className="main"><header><div><p className="eyebrow">ACCESS CONTROL</p><h1>User Management</h1></div><button onClick={() => void load()} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button></header>
       {error && <p role="alert" className="form-error">{error}</p>}{message && <p role="status">{message}</p>}<p>Signed in as {user?.role}.</p>
       {canManage && <form className="invite-form" onSubmit={invite}><h2>Invite user</h2><label>Name<input required minLength={2} name="name" /></label><label>Email<input required type="email" name="email" /></label><label>Role<select name="role"><option value="MEMBER">Member</option><option value="ADMIN">Admin</option><option value="VIEWER">Viewer</option>{user?.role === 'SUPER_ADMIN' && <option value="OWNER">Owner</option>}{user?.role === 'SUPER_ADMIN' && <option value="SUPER_ADMIN">Super admin</option>}</select></label><button disabled={busy === 'invite'}>{busy === 'invite' ? 'Inviting…' : 'Invite user'}</button></form>}
