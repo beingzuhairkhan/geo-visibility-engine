@@ -17,6 +17,7 @@ import { VisibilityModule } from './visibility/visibility.module';
 import { ExportsModule } from './exports/exports.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { CatalogModule } from './catalog/catalog.module';
+import { IndexBootstrapService } from './database/index-bootstrap.service';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -82,6 +83,6 @@ const envSchema = z.object({
     CatalogModule,
     HealthModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, IndexBootstrapService],
 })
 export class AppModule {}
