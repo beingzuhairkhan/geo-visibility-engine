@@ -35,6 +35,12 @@ Planned structure: `backend/` for NestJS API and BullMQ worker, `frontend/` for 
 - No unit, integration, e2e, or live service tests were run. MongoDB, Redis, Serper, and Groq credentials/services were not exercised.
 - No implementation should be described as complete from these builds alone. The public overview remains an empty static shell, and the broad definition of done is not met.
 
+## Durable collection queue slice
+
+- Manual collection requests now enqueue a BullMQ `collection-queue` job and return a run/job ID immediately. Workers retry up to three times with exponential backoff; completed jobs are bounded by age/count and failed jobs are retained.
+- `Idempotency-Key` is supported for duplicate-trigger prevention. A job status endpoint reports queue state and progress. The collection processor calls the existing atomic signal upsert service, so retried jobs do not create additional unique signals.
+- Backend typecheck and Nest production build passed after this change. No Redis-backed worker execution was tested because service availability was not verified. The processor is currently loaded in the API process; a separately deployable worker entrypoint and scheduler lock are still missing.
+
 ## Work completed in the initial build slice
 
 - Added npm workspaces for `backend/` and `frontend/`, a local MongoDB/Redis Compose file, and an environment template with no credentials.

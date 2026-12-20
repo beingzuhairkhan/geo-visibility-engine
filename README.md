@@ -15,6 +15,6 @@ This repository contains a working NestJS/Next.js foundation, a Serper indexed s
 5. Set `SERPER_API_KEY` to enable search collection. The adapter accesses Google indexed results, including results from Reddit, Quora, or Instagram pages; it does not access full platform discussions.
 6. Start the backend and frontend with `npm run dev:backend` and `npm run dev:frontend`.
 
-The authenticated API currently includes `POST /api/auth/login`, refresh/logout endpoints, `GET /api/auth/me`, and `POST /api/collection/run` (super-admin/admin/analyst). Refresh and logout requests require the `csrf_token` cookie value in an `x-csrf-token` header. The collection endpoint accepts `{ "queries": ["... "] }`. No sample analytics are seeded.
+The authenticated API currently includes `POST /api/auth/login`, refresh/logout endpoints, `GET /api/auth/me`, and `POST /api/collection/run` (super-admin/admin/analyst). Refresh and logout requests require the `csrf_token` cookie value in an `x-csrf-token` header. The collection endpoint accepts `{ "queries": ["... "] }`, returns a queue job ID, and supports an optional `Idempotency-Key`; poll `GET /api/collection/jobs/:id` for progress. No sample analytics are seeded.
 
 No local account or sample analytics are seeded. Provider-derived dashboard values must remain empty until real data is collected.
