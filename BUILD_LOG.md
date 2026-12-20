@@ -57,6 +57,12 @@ Planned structure: `backend/` for NestJS API and BullMQ worker, `frontend/` for 
 - Added Jest tests for URL/content identity, provider response normalization/configuration handling, and share-of-voice denominator/counting rules. Backend typecheck, tests (3 suites, 9 tests), and build passed after provider additions. Tests mock provider responses and do not demonstrate live API access.
 - Latest dependency audit after adding Jest reports 52 findings (3 low, 32 moderate, 13 high, 4 critical) across the full tree; production-only audit reports 22 (9 moderate, 9 high, 4 critical). Transitive NestJS/Express, Next.js/PostCSS, Zod and queue packages are involved. No upgrades have yet been applied; major Nest/Next/Zod upgrades were marked breaking by npm's resolver.
 
+## Signal integrity follow-up
+
+- Signal URL normalization now rejects non-HTTP(S) schemes, empty hosts, and URLs containing user credentials.
+- Collection upserts now match provider-independent signal identity, platform plus canonical URL, or platform plus external ID, and increment `observationCount` while updating `lastCollectedAt`. Unique signal count remains the number of persisted signal documents.
+- Added a regression test for unsafe URL rejection. Verification was attempted with workspace TypeScript checking, but the process stalled after startup without producing a result and was stopped. This pass is not claimed as typechecked or tested; rerun backend checks in an environment where the TypeScript process completes.
+
 ## Work completed in the initial build slice
 
 - Added npm workspaces for `backend/` and `frontend/`, a local MongoDB/Redis Compose file, and an environment template with no credentials.

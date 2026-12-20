@@ -7,6 +7,8 @@ export function normalizeUrl(input?: string | null): string | undefined {
   if (!input?.trim()) return undefined;
   try {
     const url = new URL(input.trim());
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+    if (!url.hostname || url.username || url.password) return undefined;
     url.hash = '';
     url.hostname = url.hostname.toLowerCase();
     if (url.protocol === 'http:') url.protocol = 'https:';

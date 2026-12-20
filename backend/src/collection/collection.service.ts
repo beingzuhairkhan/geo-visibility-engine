@@ -30,11 +30,14 @@ export class CollectionService {
         for (const item of results) {
           const now = new Date(); const identityKey = stableSignalKey(item.sourcePlatform, item.externalId, item.canonicalUrl);
           const hash = contentHash(item.title, undefined, item.snippet);
+          const identityFilters: Record<string, unknown>[] = [{ identityKey }];
+          if (item.canonicalUrl) identityFilters.push({ sourcePlatform: item.sourcePlatform, canonicalUrl: item.canonicalUrl });
+          if (item.externalId) identityFilters.push({ sourcePlatform: item.sourcePlatform, externalId: item.externalId });
           try {
-            const outcome = await this.signals.updateOne({ identityKey }, { $setOnInsert: { ...item, identityKey, contentHash: hash, firstSeenAt: now, processingStatus: 'PENDING' }, $set: { lastSeenAt: now, provider: item.provider, keyword: query } }, { upsert: true });
+            const outcome = await this.signals.updateOne({ $or: identityFilters }, { $setOnInsert: { ...item, identityKey, contentHash: hash, firstSeenAt: now, processingStatus: 'PENDING', observationCount: 0 }, $set: { lastSeenAt: now, lastCollectedAt: now, provider: item.provider, keyword: query }, $inc: { observationCount: 1 } }, { upsert: true });
             if (outcome.upsertedCount) newRecords++; else duplicateRecords++;
           } catch (error: any) {
-            if (error?.code === 11000) { duplicateRecords++; await this.signals.updateOne({ identityKey }, { $set: { lastSeenAt: now } }); }
+            if (error?.code === 11000) { duplicateRecords++; await this.signals.updateOne({ $or: identityFilters }, { $set: { lastSeenAt: now, lastCollectedAt: now }, $inc: { observationCount: 1 } }); }
             else throw error;
           }
         }

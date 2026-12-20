@@ -20,6 +20,8 @@ export class CollectedSignal {
   @Prop() publishedAt?: Date;
   @Prop({ required: true }) firstSeenAt: Date;
   @Prop({ required: true, index: true }) lastSeenAt: Date;
+  @Prop({ required: true, default: 1, min: 1 }) observationCount: number;
+  @Prop({ required: true, default: Date.now, index: true }) lastCollectedAt: Date;
   @Prop() language?: string;
   @Prop({ type: Object, default: {} }) metadata: Record<string, unknown>;
   @Prop({ required: true, index: true }) contentHash: string;
