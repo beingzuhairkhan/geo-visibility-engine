@@ -24,9 +24,10 @@ export class AnalysisRecoveryScheduler implements OnModuleInit {
     void this.recover();
   }
 
-  async recover() {
-    if (this.recovering) return;
+  async recover(): Promise<{ recovered: number }> {
+    if (this.recovering) return { recovered: 0 };
     this.recovering = true;
+    let recovered = 0;
     try {
       const expired = await this.signals.find({ processingStatus: ProcessingStatus.PROCESSING, leaseExpiresAt: { $lte: new Date() } }).select('_id').limit(250).lean();
       for (const signal of expired) {
@@ -37,15 +38,18 @@ export class AnalysisRecoveryScheduler implements OnModuleInit {
         const existing = await this.queue.getJob(jobId);
         if (existing) {
           const state = await existing.getState();
-          if (state === 'failed') await existing.retry('failed');
-          else if (state === 'completed') await this.queue.add('analyze-signal', { signalId: id }, { jobId: `${jobId}-recovery-${Date.now()}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 } });
+          if (state === 'failed') { await existing.retry('failed'); recovered++; }
+          else if (state === 'completed') { await this.queue.add('analyze-signal', { signalId: id }, { jobId: `${jobId}-recovery-${Date.now()}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 } }); recovered++; }
         } else {
           await this.queue.add('analyze-signal', { signalId: id }, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 5000 }, removeOnFail: false });
+          recovered++;
         }
       }
-      if (expired.length) this.logger.log(`Recovered ${expired.length} expired analysis leases`);
+      if (recovered) this.logger.log(`Recovered ${recovered} expired analysis leases`);
+      return { recovered };
     } catch (error) {
       this.logger.error(`Analysis lease recovery failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      return { recovered };
     } finally {
       this.recovering = false;
     }

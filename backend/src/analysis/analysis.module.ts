@@ -8,6 +8,7 @@ import { QuestionGroup, QuestionGroupHistory, QuestionGroupHistorySchema, Questi
 import { GroqService } from '../ai/groq.service';
 import { AnalysisProcessor, QuestionGroupingProcessor } from './analysis.processor';
 import { AnalysisRecoveryScheduler } from './analysis-recovery.scheduler';
+import { AnalysisRecoveryController } from './analysis-recovery.controller';
 import { QuestionsController } from './questions.controller';
-@Module({ imports: [ConfigModule, AuthModule, MongooseModule.forFeature([{ name: CollectedSignal.name, schema: CollectedSignalSchema }, { name: QuestionGroup.name, schema: QuestionGroupSchema }, { name: QuestionOccurrence.name, schema: QuestionOccurrenceSchema }, { name: QuestionGroupHistory.name, schema: QuestionGroupHistorySchema }]), BullModule.registerQueue({ name: 'analysis-queue' }, { name: 'question-grouping-queue' })], controllers: [QuestionsController], providers: [GroqService, AnalysisProcessor, QuestionGroupingProcessor, AnalysisRecoveryScheduler], exports: [BullModule] })
+@Module({ imports: [ConfigModule, AuthModule, MongooseModule.forFeature([{ name: CollectedSignal.name, schema: CollectedSignalSchema }, { name: QuestionGroup.name, schema: QuestionGroupSchema }, { name: QuestionOccurrence.name, schema: QuestionOccurrenceSchema }, { name: QuestionGroupHistory.name, schema: QuestionGroupHistorySchema }]), BullModule.registerQueue({ name: 'analysis-queue' }, { name: 'question-grouping-queue' })], controllers: [QuestionsController, AnalysisRecoveryController], providers: [GroqService, AnalysisProcessor, QuestionGroupingProcessor, AnalysisRecoveryScheduler], exports: [BullModule] })
 export class AnalysisModule {}

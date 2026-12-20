@@ -1,0 +1,15 @@
+import { Controller, Post, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Roles, RolesGuard } from '../auth/roles.guard';
+import { UserRole } from '../auth/auth.schemas';
+import { AnalysisRecoveryScheduler } from './analysis-recovery.scheduler';
+
+@Controller('analysis/recovery')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class AnalysisRecoveryController {
+  constructor(private readonly recovery: AnalysisRecoveryScheduler) {}
+
+  @Post('run')
+  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  run() { return this.recovery.recover(); }
+}
