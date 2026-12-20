@@ -1,12 +1,13 @@
 import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { IsBoolean, IsEmail, IsEnum, IsString, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { Roles, RolesGuard } from './roles.guard';
 import { UserRole } from './auth.schemas';
 import { AuthService } from './auth.service';
 
 class CreateUserDto { @IsEmail() email: string; @IsString() @MinLength(2) name: string; @IsEnum(UserRole) role: UserRole; }
+class UpdateUserDto { @IsOptional() @IsEmail() email?: string; @IsOptional() @IsString() @MinLength(2) name?: string; }
 class RoleDto { @IsEnum(UserRole) role: UserRole; }
 class StatusDto { @IsBoolean() active: boolean; }
 class ChangePasswordDto { @IsString() currentPassword: string; @IsString() @MinLength(12) newPassword: string; }
@@ -17,6 +18,8 @@ export class UsersController {
   constructor(private auth: AuthService) {}
   @Get() list() { return this.auth.listUsers(); }
   @Post() create(@Body() body: CreateUserDto, @Req() req: any) { return this.auth.createUser(body, req.user.sub, req.user.role); }
+  @Get(':id') get(@Param('id') id: string) { return this.auth.getUser(id); }
+  @Patch(':id') update(@Param('id') id: string, @Body() body: UpdateUserDto, @Req() req: any) { return this.auth.updateUser(id, body, req.user.sub); }
   @Patch(':id/role') @Roles(UserRole.SUPER_ADMIN) role(@Param('id') id: string, @Body() body: RoleDto, @Req() req: any) { return this.auth.setRole(id, body.role, req.user.sub); }
   @Patch(':id/status') status(@Param('id') id: string, @Body() body: StatusDto, @Req() req: any) { return this.auth.setActive(id, body.active, req.user.sub, req.user.sub === id); }
 }
@@ -24,6 +27,8 @@ export class UsersController {
 @Controller('auth') @UseGuards(JwtAuthGuard)
 export class PasswordController {
   constructor(private auth: AuthService) {}
+  @Get('sessions') sessions(@Req() req: any) { return this.auth.listSessions(req.user.sub); }
+  @Post('sessions/:id/revoke') revokeSession(@Param('id') id: string, @Req() req: any) { return this.auth.revokeSession(req.user.sub, id); }
   @Post('change-password') change(@Req() req: any, @Body() body: ChangePasswordDto) { return this.auth.changePassword(req.user.sub, body.currentPassword, body.newPassword); }
 }
 

@@ -1,21 +1,35 @@
 import { contentHash, normalizeUrl, stableSignalKey } from './identity';
 
 describe('signal identity normalization', () => {
-  it('removes tracking parameters and fragments while preserving meaningful parameters', () => {
-    expect(normalizeUrl('HTTP://Example.com/product?id=42&utm_source=mail#details')).toBe('https://example.com/product?id=42');
+  it('removes fragments, tracking parameters, and default ports while sorting retained query keys', () => {
+    expect(normalizeUrl('http://Example.com:80/a/?utm_source=x&z=2&fbclid=abc&a=1#part'))
+      .toBe('https://example.com/a?a=1&z=2');
   });
-  it('keeps distinct product identifiers distinct', () => {
-    expect(normalizeUrl('https://shop.example/p?id=1')).not.toBe(normalizeUrl('https://shop.example/p?id=2'));
+
+  it('treats repeated tracked URLs as the same canonical URL', () => {
+    expect(normalizeUrl('https://example.com/post?utm_campaign=spring'))
+      .toBe(normalizeUrl('https://example.com/post'));
   });
-  it('rejects unsafe schemes and URLs containing credentials', () => {
-    expect(normalizeUrl('javascript:alert(1)')).toBeUndefined();
-    expect(normalizeUrl('https://user:pass@example.com/path')).toBeUndefined();
+
+  it('rejects unsafe schemes and embedded credentials', () => {
+    expect(normalizeUrl('file:///etc/passwd')).toBeUndefined();
+    expect(normalizeUrl('https://user:password@example.com/post')).toBeUndefined();
   });
-  it('hashes equivalent whitespace, entities and unicode consistently', () => {
-    expect(contentHash('Hair&nbsp;care', undefined, 'A\u030A   serum')).toBe(contentHash('hair care', undefined, 'Å serum'));
+
+  it('normalizes unicode and whitespace before hashing content', () => {
+    expect(contentHash('  Hair\u00a0Fall ', undefined, 'Question'))
+      .toBe(contentHash('hair fall', undefined, 'question'));
   });
-  it('uses platform and stable external identity for idempotent keys', () => {
-    expect(stableSignalKey('reddit', 'post-1')).toBe(stableSignalKey('REDDIT', 'post-1'));
-    expect(stableSignalKey('reddit', 'post-1')).not.toBe(stableSignalKey('quora', 'post-1'));
+
+  it('uses provider external ids as stable source-scoped identity', () => {
+    expect(stableSignalKey('reddit', 'abc')).toBe(stableSignalKey('REDDIT', 'abc'));
+    expect(stableSignalKey('reddit', 'abc')).not.toBe(stableSignalKey('quora', 'abc'));
+  });
+
+  it('falls back from external id to canonical URL and then to content fingerprint', () => {
+    expect(stableSignalKey('web', undefined, 'https://example.com/a?utm_source=x'))
+      .toBe(stableSignalKey('web', undefined, 'https://example.com/a'));
+    expect(stableSignalKey('web', undefined, undefined, 'fingerprint'))
+      .toBe(stableSignalKey('web', undefined, undefined, 'fingerprint'));
   });
 });

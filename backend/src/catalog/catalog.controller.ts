@@ -1,13 +1,13 @@
 import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { IsBoolean, IsOptional, IsString, IsUrl, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsMongoId, IsOptional, IsString, IsUrl, MaxLength, MinLength } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../auth/roles.guard';
 import { UserRole } from '../auth/auth.schemas';
 import { CatalogService } from './catalog.service';
 class BrandDto { @IsString() @MinLength(2) name: string; @IsString() @MinLength(2) slug: string; @IsOptional() @IsUrl() website?: string; @IsOptional() @IsBoolean() isPrimary?: boolean; }
 class UpdateBrandDto { @IsOptional() @IsString() @MinLength(2) name?: string; @IsOptional() @IsString() @MinLength(2) slug?: string; @IsOptional() @IsUrl() website?: string; @IsOptional() @IsBoolean() isPrimary?: boolean; }
-class ProductDto { @IsString() brandId: string; @IsString() @MinLength(2) name: string; @IsUrl() canonicalUrl: string; @IsUrl() sourceUrl: string; @IsOptional() @IsString() @MaxLength(4000) description?: string; @IsString() category: string; @IsOptional() @IsBoolean() active?: boolean; }
-class UpdateProductDto { @IsOptional() @IsString() brandId?: string; @IsOptional() @IsString() @MinLength(2) name?: string; @IsOptional() @IsUrl() canonicalUrl?: string; @IsOptional() @IsUrl() sourceUrl?: string; @IsOptional() @IsString() @MaxLength(4000) description?: string; @IsOptional() @IsString() category?: string; @IsOptional() @IsBoolean() active?: boolean; }
+class ProductDto { @IsMongoId() brandId: string; @IsString() @MinLength(2) name: string; @IsUrl() canonicalUrl: string; @IsUrl() sourceUrl: string; @IsOptional() @IsString() @MaxLength(4000) description?: string; @IsString() category: string; @IsOptional() @IsBoolean() active?: boolean; }
+class UpdateProductDto { @IsOptional() @IsMongoId() brandId?: string; @IsOptional() @IsString() @MinLength(2) name?: string; @IsOptional() @IsUrl() canonicalUrl?: string; @IsOptional() @IsUrl() sourceUrl?: string; @IsOptional() @IsString() @MaxLength(4000) description?: string; @IsOptional() @IsString() category?: string; @IsOptional() @IsBoolean() active?: boolean; }
 class EnabledDto { @IsBoolean() enabled: boolean; }
 @Controller() @UseGuards(JwtAuthGuard, RolesGuard)
 export class CatalogController {

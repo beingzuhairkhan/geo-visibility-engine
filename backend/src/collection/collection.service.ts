@@ -23,6 +23,13 @@ export class CollectionService {
     return { runId, jobId: job.id, status: await job.getState() };
   }
   async jobStatus(jobId: string) { const job = await this.queue.getJob(jobId); if (!job) return null; return { jobId: job.id, status: await job.getState(), progress: job.progress, failedReason: job.failedReason }; }
+  async listJobs(page = 1, limit = 25, state = 'active') {
+    const allowed = ['active', 'waiting', 'completed', 'failed', 'delayed', 'paused']; const safeState = allowed.includes(state) ? state : 'active';
+    const safePage = Math.min(100000, Math.max(1, Math.floor(page) || 1)); const safeLimit = Math.min(100, Math.max(1, Math.floor(limit) || 25));
+    const start = (safePage - 1) * safeLimit; const jobs = await this.queue.getJobs([safeState as any], start, start + safeLimit - 1, true);
+    return { items: await Promise.all(jobs.map(async (job) => ({ jobId: job.id, name: job.name, status: await job.getState(), progress: job.progress, attemptsMade: job.attemptsMade, failedReason: job.failedReason, timestamp: job.timestamp }))), page: safePage, limit: safeLimit, state: safeState };
+  }
+  async getSignal(id: string) { return this.signals.findById(id).lean(); }
   async retryJob(jobId: string) { const job = await this.queue.getJob(jobId); if (!job) return null; const state = await job.getState(); if (state !== 'failed') return { jobId, status: state, retried: false }; await job.retry('failed'); return { jobId, status: 'waiting', retried: true }; }
   async run(queries: string[], sources: string[], runId: string) {
     const startedAt = new Date();

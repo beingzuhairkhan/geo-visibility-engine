@@ -161,3 +161,35 @@ Missing implementation includes authentication and refresh rotation, RBAC, audit
 - Server-side arbitrary URL fetching is not implemented. Provider and Groq calls target fixed API hosts. Citation URLs are only extracted from model answer text and explicitly labeled unverified; the backend does not fetch them.
 - React renders source/draft strings as escaped text; generated Markdown is shown in a `pre`, not interpreted as HTML.
 - Remaining security risks/limits: no tenant or resource-ownership checks; refresh role claims remain valid until access token expiry after role change; no email reset delivery; admin setup token must be securely delivered out of band; no final-super-admin lockout prevention; no custom error envelope; no audit viewer; and no complete security/E2E test suite. Provider response size and provider rate limits do not yet have complete application-level guards.
+
+## Audit continuation (2026-12-20, verification run)
+
+### Changes made
+
+- Added question group detail, rename, merge, and split endpoints. Merge/split operations preserve occurrence uniqueness and recompute mention totals; actions are recorded in question history. These are API workflows and currently have no dashboard controls or integration-test verification.
+- Added authenticated session listing and per-session revocation, user detail/update endpoints, collection job/run/signal status APIs, and manual failed-job retry. Role changes now revoke refresh-token sessions.
+- Moved visibility benchmark execution to a BullMQ worker and added queue job status. Updated the dashboard to submit and poll the queued job instead of expecting a synchronous response.
+- Fixed dependency-upgrade type incompatibilities in BullMQ configuration, JWT expiry options, product brand ObjectId handling, Redis health checks, and visibility result model filters.
+- Preserved the pre-existing `.env.example` worktree change and did not stage it.
+
+### Verification executed during this audit
+
+- `backend/npm run typecheck`: passed after the fixes above.
+- `backend/npm run build`: passed.
+- `backend/npm test -- --runInBand`: blocked; Jest executable is absent from the partial installation (`'jest' is not recognized`). No unit tests are claimed as run.
+- `frontend/npm run typecheck`: failed because the partial installation lacks Next type files (`next/types.js`, `next/navigation` declarations).
+- `frontend/npm run build`: blocked; Next executable is absent (`'next' is not recognized`).
+- `docker compose config --quiet`: passed with temporary process-only JWT secret values. Starting MongoDB/Redis remains blocked by unavailable Docker Engine.
+- `npm audit --json --offline`: reported 0 vulnerabilities from the available offline audit metadata (801 dependency records). This does not replace an online advisory refresh or a clean-install build.
+- `git diff --check`: passed; Git reports only normal LF-to-CRLF conversion warnings.
+- `output/questions.csv` and `output/share_of_voice.csv` exist and contain the exact required header rows, with no result records. `output/content/` contains only `.gitkeep`; evidence-based drafts are not available without collected evidence and Groq access.
+
+### Remaining audit gaps
+
+- The complete 55-case suite, authenticated API integration tests, MongoDB/Redis integration tests, BullMQ recovery tests, browser E2E tests, and live provider/Groq flows remain unimplemented or unverified.
+- Production pipeline gaps remain: no robust Retry-After-aware retry policy, circuit breaker, distributed provider rate limiter, lock/lease recovery, true stage execution telemetry, or complete restart reconciliation. Scheduled collection exists; scheduled analysis, visibility, and exports are not fully wired.
+- Question grouping uses normalized exact text; semantic similarity thresholding and trend growth analysis are not implemented. Merge/split APIs have not been verified against a running database.
+- There is one benchmark provider (Groq), not a comparison across assistant providers. Returned URLs are unverified model text and are not provider-confirmed citations. Benchmark questions are seeded defaults, not validated from live consumer data.
+- Password reset email delivery and user-facing recovery flow are absent; invitation setup tokens require secure out-of-band delivery. Admin audit browsing, tenant/resource ownership, complete session-management UI, and complete catalog/dashboard controls remain absent.
+- No live data-backed output rows or three evidence-based content drafts exist because MongoDB/Redis and external provider credentials were unavailable. No real provider results have been fabricated.
+- Clean dependency installation is still unavailable. Backend typecheck/build pass in the current partial local dependency tree; frontend typecheck/build and Jest cannot be verified until dependencies install reproducibly.

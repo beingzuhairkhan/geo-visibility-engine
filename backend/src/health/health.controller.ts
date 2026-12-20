@@ -17,7 +17,7 @@ export class HealthController {
   async health() {
     const database = this.database.readyState === 1 ? 'connected' : 'disconnected';
     let redis = 'connected';
-    try { const client = await this.queue.client; await client.ping(); } catch { redis = 'disconnected'; }
+    try { const client = await this.queue.client as unknown as { ping(): Promise<string> }; await client.ping(); } catch { redis = 'disconnected'; }
     return { status: database === 'connected' && redis === 'connected' ? 'ok' : 'degraded', database, redis };
   }
 

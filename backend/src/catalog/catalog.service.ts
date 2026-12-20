@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { Brand, BrandDocument, Competitor, CompetitorDocument, Product, ProductDocument } from './catalog.schema';
 import { VERIFIED_PILGRIM_PRODUCTS } from './verified-pilgrim-products';
 
@@ -26,6 +26,13 @@ export class CatalogService implements OnModuleInit {
   listCompetitors() { return this.competitors.find().populate('brandId').lean(); }
   async updateCompetitor(id: string, enabled: boolean) { const result = await this.competitors.findByIdAndUpdate(id, { $set: { enabled } }, { new: true }); if (!result) throw new NotFoundException('Competitor not found'); return result; }
   listProducts() { return this.products.find().populate('brandId').sort({ verifiedAt: -1 }).lean(); }
-  async createProduct(input: Partial<Product>) { return this.products.create({ ...input, verificationSource: 'admin_configured', active: false }); }
-  async updateProduct(id: string, input: Partial<Product>) { const fields = input.active === true ? { ...input, verifiedAt: new Date(), verificationSource: 'admin_confirmed' } : input; const result = await this.products.findByIdAndUpdate(id, { $set: fields }, { new: true, runValidators: true }); if (!result) throw new NotFoundException('Product not found'); return result; }
+  async createProduct(input: Omit<Partial<Product>, 'brandId'> & { brandId: string }) {
+    if (!Types.ObjectId.isValid(input.brandId) || !(await this.brands.exists({ _id: input.brandId }))) throw new BadRequestException('A valid existing brandId is required');
+    return this.products.create({ ...input, brandId: new Types.ObjectId(input.brandId), verificationSource: 'admin_configured', active: false });
+  }
+  async updateProduct(id: string, input: Omit<Partial<Product>, 'brandId'> & { brandId?: string }) {
+    if (input.brandId && (!Types.ObjectId.isValid(input.brandId) || !(await this.brands.exists({ _id: input.brandId })))) throw new BadRequestException('A valid existing brandId is required');
+    const fields = { ...input, ...(input.brandId ? { brandId: new Types.ObjectId(input.brandId) } : {}), ...(input.active === true ? { verifiedAt: new Date(), verificationSource: 'admin_confirmed' } : {}) };
+    const result = await this.products.findByIdAndUpdate(id, { $set: fields }, { new: true, runValidators: true }); if (!result) throw new NotFoundException('Product not found'); return result;
+  }
 }

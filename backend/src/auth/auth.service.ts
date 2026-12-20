@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { JwtService } from '@nestjs/jwt';
+import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { Model, Types } from 'mongoose';
@@ -28,8 +28,8 @@ export class AuthService {
   }
   private async issue(user: UserDocument, familyId: string = randomUUID()) {
     const jti = randomUUID();
-    const accessToken = await this.jwt.signAsync({ sub: user.id, role: user.role, typ: 'access' }, { secret: process.env.JWT_ACCESS_SECRET, expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m', issuer: 'pilgrim-geo', audience: 'pilgrim-geo-api' });
-    const refreshToken = await this.jwt.signAsync({ sub: user.id, jti, familyId, typ: 'refresh' }, { secret: process.env.JWT_REFRESH_SECRET, expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '30d', issuer: 'pilgrim-geo', audience: 'pilgrim-geo-refresh' });
+    const accessToken = await this.jwt.signAsync({ sub: user.id, role: user.role, typ: 'access' }, { secret: process.env.JWT_ACCESS_SECRET, expiresIn: (process.env.JWT_ACCESS_EXPIRES_IN || '15m') as JwtSignOptions['expiresIn'], issuer: 'pilgrim-geo', audience: 'pilgrim-geo-api' });
+    const refreshToken = await this.jwt.signAsync({ sub: user.id, jti, familyId, typ: 'refresh' }, { secret: process.env.JWT_REFRESH_SECRET, expiresIn: (process.env.JWT_REFRESH_EXPIRES_IN || '30d') as JwtSignOptions['expiresIn'], issuer: 'pilgrim-geo', audience: 'pilgrim-geo-refresh' });
     const decoded = this.jwt.decode(refreshToken) as { exp: number };
     await this.tokens.create({ userId: user._id, jti, familyId, tokenHash: await bcrypt.hash(refreshToken, 12), expiresAt: new Date(decoded.exp * 1000) });
     return { accessToken, refreshToken, user: { id: user.id, email: user.email, name: user.name, role: user.role } };
@@ -52,9 +52,24 @@ export class AuthService {
     try { const payload: any = await this.jwt.verifyAsync(token, { secret: process.env.JWT_REFRESH_SECRET, issuer: 'pilgrim-geo', audience: 'pilgrim-geo-refresh' }); await this.tokens.updateMany({ familyId: payload.familyId }, { $set: { revoked: true } }); } catch { /* logout remains idempotent */ }
   }
   async logoutForUser(id: string) { await this.tokens.updateMany({ userId: id }, { $set: { revoked: true } }); }
+  async listSessions(userId: string) { return this.tokens.find({ userId }).select('_id familyId expiresAt revoked createdAt').sort({ createdAt: -1 }).limit(100).lean(); }
+  async revokeSession(userId: string, sessionId: string) {
+    if (!Types.ObjectId.isValid(sessionId)) throw new NotFoundException('Session not found');
+    const result = await this.tokens.updateOne({ _id: sessionId, userId }, { $set: { revoked: true } });
+    if (!result.matchedCount) throw new NotFoundException('Session not found');
+    await this.audit.create({ actorId: userId, action: 'auth.session_revoked', targetId: sessionId }); return { ok: true };
+  }
   async me(id: string) { const user = await this.users.findById(id); if (!user || !user.active) throw new UnauthorizedException(); return { id: user.id, email: user.email, name: user.name, role: user.role }; }
 
   async listUsers() { return this.users.find().select('email name role active createdAt updatedAt').sort({ createdAt: -1 }).limit(500).lean(); }
+  async getUser(id: string) { if (!Types.ObjectId.isValid(id)) throw new NotFoundException('User not found'); const user = await this.users.findById(id).select('email name role active createdAt updatedAt').lean(); if (!user) throw new NotFoundException('User not found'); return user; }
+  async updateUser(id: string, input: { email?: string; name?: string }, actorId: string) {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('User not found');
+    const changes: Record<string, string> = {}; if (input.email) changes.email = input.email.toLowerCase(); if (input.name) changes.name = input.name.trim();
+    const user = await this.users.findByIdAndUpdate(id, { $set: changes }, { new: true, runValidators: true }).select('email name role active');
+    if (!user) throw new NotFoundException('User not found');
+    await this.audit.create({ actorId, action: 'user.updated', targetId: id, metadata: { fields: Object.keys(changes) } }); return user;
+  }
   async createUser(input: { email: string; name: string; role: UserRole }, actorId: string, actorRole: UserRole) {
     if (input.role === UserRole.SUPER_ADMIN && actorRole !== UserRole.SUPER_ADMIN) throw new ForbiddenException('Only a super-admin may create a super-admin');
     const rawToken = randomBytes(32).toString('base64url');
@@ -67,6 +82,7 @@ export class AuthService {
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('User not found');
     const user = await this.users.findByIdAndUpdate(id, { $set: { role } }, { new: true }).select('email name role active');
     if (!user) throw new NotFoundException('User not found');
+    await this.tokens.updateMany({ userId: id }, { $set: { revoked: true } });
     await this.audit.create({ actorId, action: 'user.role_changed', targetId: id, metadata: { role } }); return user;
   }
   async setActive(id: string, active: boolean, actorId: string, self: boolean) {

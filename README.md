@@ -65,12 +65,15 @@ The initial product URL references are seeded inactive until an administrator ve
 ## Current limitations
 
 - The backend uses MongoDB and Redis in the application but live integration verification is pending.
-- Analysis is queued, but semantic similarity clustering, group merge/split history, configurable ranking, durable queue recovery controls, provider-level circuit breakers and provider-specific concurrency controls remain incomplete.
-- Collection progress is exposed through BullMQ job status; cancellation/resume controls and full stage telemetry are incomplete.
+- Analysis is queued, but semantic similarity clustering, configurable ranking, durable queue recovery controls, provider-level circuit breakers and provider-specific concurrency controls remain incomplete.
+- Question group detail, rename, merge and split APIs are available, but remain unverified against a running database and are not wired into the dashboard.
+- Collection and benchmark progress are exposed through BullMQ job status; cancellation/resume controls and full stage telemetry are incomplete.
+- User session listing/revocation and user detail/update APIs are available. Role changes revoke refresh-token sessions; already-issued access tokens may remain valid until their short expiry.
 - No SMTP/email delivery, complete password recovery workflow, full account invitation UI, account audit log viewer, full brand/product CRUD, or complete RBAC resource scoping.
 - The dashboard has working API views for core areas, but advanced charts, full filters/pagination, settings, schedules, reports and all requested operations are not complete.
 - Generated content requires real collected evidence and a configured Groq key. Three drafts cannot be honestly generated without those prerequisites.
 - Automated test coverage does not yet cover all 55 specified edge cases or all live MongoDB/Redis/BullMQ behavior.
-- Docker build and production deployment require verification in an environment with Docker and configured environment values.
+- In the 2026-12-20 audit, backend typecheck and production build passed. Jest and Next build could not run because the partial local installation lacks their executables; frontend typecheck also lacks Next declaration files. See `BUILD_LOG.md` for exact output.
+- Compose configuration validated with temporary process-only secrets. Docker image build/start and production deployment require verification where Docker Engine is available.
 
 Read `BUILD_LOG.md` before relying on any feature or verification claim.
