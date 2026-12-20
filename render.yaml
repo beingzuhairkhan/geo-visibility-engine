@@ -3,7 +3,7 @@ services:
     name: pilgrim-geo-api
     runtime: node
     plan: starter
-    buildCommand: npm ci --include=dev && npm run build --workspace backend
+    buildCommand: npm ci --include=dev --legacy-peer-deps && npm run build --workspace backend
     startCommand: npm run start --workspace backend
     healthCheckPath: /api/health/ready
     envVars:
