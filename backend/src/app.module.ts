@@ -61,12 +61,6 @@ const envSchema = z.object({
   PROVIDER_RATE_LIMIT: z.coerce.number().int().positive().default(30),
   BACKEND_URL: z.string().url().optional(),
   GROQ_VISIBILITY_MODELS: z.string().optional(),
-  SMTP_HOST: z.string().optional(),
-  SMTP_PORT: z.coerce.number().int().positive().optional(),
-  SMTP_USER: z.string().optional(),
-  SMTP_PASSWORD: z.string().optional(),
-  SMTP_FROM: z.string().email().optional(),
-  PASSWORD_RESET_URL: z.string().url().optional(),
 }).refine((config) => Boolean(config.DATABASE_URL || config.MONGODB_URI), { message: 'DATABASE_URL or MONGODB_URI is required', path: ['DATABASE_URL'] }).refine((config) => Boolean(config.WEB_URL || config.FRONTEND_URL), { message: 'WEB_URL or FRONTEND_URL is required', path: ['WEB_URL'] }).refine((config) => Boolean(config.REDIS_URL || config.REDIS_HOST), { message: 'REDIS_URL or REDIS_HOST is required', path: ['REDIS_URL'] }).refine((config) => config.JWT_ACCESS_SECRET !== config.JWT_REFRESH_SECRET, { message: 'JWT access and refresh secrets must be different', path: ['JWT_REFRESH_SECRET'] });
 
 @Module({

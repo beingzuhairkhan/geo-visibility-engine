@@ -5,14 +5,12 @@ import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { Model, Types } from 'mongoose';
-import { ConfigService } from '@nestjs/config';
-import nodemailer from 'nodemailer';
 import { AuditLog, AuditLogDocument, PasswordReset, PasswordResetDocument, RefreshToken, RefreshTokenDocument, User, UserDocument, UserRole, Workspace, WorkspaceDocument } from './auth.schemas';
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from './workspace-scope';
 
 @Injectable()
 export class AuthService {
-  constructor(@InjectModel(User.name) private users: Model<UserDocument>, @InjectModel(Workspace.name) private workspaces: Model<WorkspaceDocument>, @InjectModel(RefreshToken.name) private tokens: Model<RefreshTokenDocument>, @InjectModel(PasswordReset.name) private resets: Model<PasswordResetDocument>, @InjectModel(AuditLog.name) private audit: Model<AuditLogDocument>, @InjectConnection() private connection: Connection, private jwt: JwtService, private config: ConfigService) {}
+  constructor(@InjectModel(User.name) private users: Model<UserDocument>, @InjectModel(Workspace.name) private workspaces: Model<WorkspaceDocument>, @InjectModel(RefreshToken.name) private tokens: Model<RefreshTokenDocument>, @InjectModel(PasswordReset.name) private resets: Model<PasswordResetDocument>, @InjectModel(AuditLog.name) private audit: Model<AuditLogDocument>, @InjectConnection() private connection: Connection, private jwt: JwtService) {}
   async bootstrapAdmin(email?: string, password?: string) {
     const workspaceId = new Types.ObjectId(DEFAULT_WORKSPACE_ID);
     await this.workspaces.updateOne({ _id: workspaceId }, { $setOnInsert: { name: 'Default Workspace', slug: 'default', isPersonal: false } }, { upsert: true });
@@ -165,41 +163,6 @@ export class AuthService {
     await this.users.updateOne({ _id: reset.userId }, { $set: { passwordHash: await bcrypt.hash(password, 12), active: true } });
     await this.audit.create({ workspaceId: user.workspaceId, actorId: String(reset.userId), action: 'auth.account_activated' }); return { ok: true };
   }
-  async requestPasswordReset(email: string) {
-    const generic = { ok: true, message: 'If the account exists, reset instructions will be sent.' };
-    const user = await this.users.findOne({ email: email.toLowerCase(), active: true });
-    if (!user) return generic;
-    const rawToken = randomBytes(32).toString('base64url');
-    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-    await this.resets.updateMany({ userId: user._id, used: false }, { $set: { used: true } });
-    await this.resets.create({ userId: user._id, tokenHash, expiresAt: new Date(Date.now() + 60 * 60 * 1000), used: false });
-    const webUrl = this.config.get<string>('WEB_URL') ?? this.config.get<string>('FRONTEND_URL') ?? '';
-    const link = `${webUrl.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(rawToken)}`;
-    const host = this.config.get<string>('SMTP_HOST');
-    const from = this.config.get<string>('SMTP_FROM');
-    if (host && from) {
-      const transport = nodemailer.createTransport({ host, port: Number(this.config.get('SMTP_PORT') ?? 587), secure: Number(this.config.get('SMTP_PORT') ?? 587) === 465, auth: this.config.get('SMTP_USER') ? { user: this.config.get('SMTP_USER'), pass: this.config.get('SMTP_PASSWORD') } : undefined });
-      await transport.sendMail({ from, to: user.email, subject: 'Reset your password', text: `Use this link within one hour: ${link}` });
-    } else if (this.config.get('NODE_ENV') === 'development') {
-      console.info(`Development password reset link for ${user.email}: ${link}`);
-    }
-    await this.audit.create({ workspaceId: user.workspaceId, actorId: user.id, action: 'auth.password_reset_requested' });
-    return generic;
-  }
-  async resetPassword(token: string, password: string) {
-    if (token.length < 32) throw new UnauthorizedException('Invalid or expired reset token');
-    const tokenHash = createHash('sha256').update(token).digest('hex');
-    const reset = await this.resets.findOneAndUpdate({ tokenHash, used: false, expiresAt: { $gt: new Date() } }, { $set: { used: true } }, { new: true });
-    if (!reset) throw new UnauthorizedException('Invalid or expired reset token');
-    const user = await this.users.findById(reset.userId);
-    if (!user) throw new UnauthorizedException('Account is unavailable');
-    await this.users.updateOne({ _id: reset.userId }, { $set: { passwordHash: await bcrypt.hash(password, 12) } });
-    await this.users.updateOne({ _id: reset.userId }, { $inc: { authVersion: 1 } });
-    await this.logoutForUser(String(reset.userId));
-    await this.audit.create({ workspaceId: user.workspaceId, actorId: String(reset.userId), action: 'auth.password_reset' });
-    return { ok: true };
-  }
-
   async getWorkspace(id: string) {
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Workspace not found');
     const workspace = await this.workspaces.findById(id).lean();
