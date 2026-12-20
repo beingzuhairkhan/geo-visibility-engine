@@ -13,16 +13,23 @@ function Visibility() {
   const [results, setResults] = useState<any[]>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
   const headers = { authorization: `Bearer ${token}` };
 
   const load = useCallback(async () => {
     if (!token) return;
+    setLoading(true); setError('');
+    try {
     const [runResponse, resultResponse] = await Promise.all([
       fetch(`${API}/visibility/runs`, { headers, credentials: 'include' }),
       fetch(`${API}/visibility/results`, { headers, credentials: 'include' }),
     ]);
-    if (runResponse.ok) setRuns(await runResponse.json());
-    if (resultResponse.ok) setResults(await resultResponse.json());
+      if (!runResponse.ok || !resultResponse.ok) throw new Error('Visibility data could not be loaded');
+      setRuns(await runResponse.json());
+      setResults(await resultResponse.json());
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Visibility data could not be loaded'); }
+    finally { setLoading(false); }
   }, [token]);
 
   useEffect(() => { void load(); }, [load]);
@@ -63,7 +70,8 @@ function Visibility() {
       <a href="/">Overview</a><a href="/questions">Questions &amp; Signals</a><a href="/sources">Sources</a><a className="active" href="/visibility">AI Visibility</a><a href="/content">Content</a>
     </nav></aside>
     <section className="main">
-      <header><div><p className="eyebrow">BENCHMARKS</p><h1>AI Visibility</h1></div><button disabled={busy} onClick={() => void run()}>{busy ? 'Running…' : 'Run Groq benchmark'}</button></header>
+      <header><div><p className="eyebrow">BENCHMARKS</p><h1>AI Visibility</h1></div><div className="actions"><button disabled={loading} onClick={() => void load()}>{loading ? 'Loading…' : 'Refresh'}</button><button disabled={busy} onClick={() => void run()}>{busy ? 'Running…' : 'Run Groq benchmark'}</button></div></header>
+      {error && <p role="alert" className="form-error">{error}</p>}
       <p>Results come from the configured Groq model only. They do not represent ChatGPT, Gemini, Perplexity or Google AI Overviews.</p>
       <p>URL reachability is checked securely. This does not verify that a source supports the answer's claims.</p>
       {message && <p role="status">{message}</p>}
