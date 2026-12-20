@@ -75,6 +75,9 @@ export class AuthService {
     const [items, total] = await Promise.all([this.audit.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), this.audit.countDocuments(filter)]);
     return { items, total, page, limit };
   }
+  async recordSensitiveAction(actorId: string, action: string, targetId?: string, metadata?: Record<string, unknown>) {
+    await this.audit.create({ actorId, action: action.slice(0, 100), targetId, metadata });
+  }
   async getUser(id: string) { if (!Types.ObjectId.isValid(id)) throw new NotFoundException('User not found'); const user = await this.users.findById(id).select('email name role active createdAt updatedAt').lean(); if (!user) throw new NotFoundException('User not found'); return user; }
   async updateUser(id: string, input: { email?: string; name?: string }, actorId: string) {
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('User not found');
