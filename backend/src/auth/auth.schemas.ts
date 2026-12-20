@@ -33,7 +33,7 @@ export class RefreshToken {
   @Prop({ required: true, unique: true, index: true }) jti: string;
   @Prop({ required: true, select: false }) tokenHash: string;
   @Prop({ required: true, index: true }) familyId: string;
-  @Prop({ required: true, index: true }) expiresAt: Date;
+  @Prop({ required: true }) expiresAt: Date;
   @Prop({ default: false, index: true }) revoked: boolean;
   @Prop() replacedBy?: string;
 }
@@ -45,7 +45,7 @@ RefreshTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 export class PasswordReset {
   @Prop({ type: Types.ObjectId, ref: User.name, required: true, index: true }) userId: Types.ObjectId;
   @Prop({ required: true, unique: true, select: false }) tokenHash: string;
-  @Prop({ required: true, index: true }) expiresAt: Date;
+  @Prop({ required: true }) expiresAt: Date;
   @Prop({ default: false, index: true }) used: boolean;
 }
 export type PasswordResetDocument = HydratedDocument<PasswordReset>;
