@@ -12,6 +12,8 @@ class RoleDto { @IsEnum(UserRole) role: UserRole; }
 class StatusDto { @IsBoolean() active: boolean; }
 class ChangePasswordDto { @IsString() currentPassword: string; @IsString() @MinLength(12) newPassword: string; }
 class SetupPasswordDto { @IsString() setupToken: string; @IsString() @MinLength(12) password: string; }
+class ForgotPasswordDto { @IsEmail() email: string; }
+class ResetPasswordDto { @IsString() @MinLength(32) token: string; @IsString() @MinLength(12) password: string; }
 
 @Controller('users') @UseGuards(JwtAuthGuard, RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
 export class UsersController {
@@ -35,5 +37,7 @@ export class PasswordController {
 @Controller('auth')
 export class AccountSetupController {
   constructor(private auth: AuthService) {}
-  @Post('reset-password') @Throttle({ default: { limit: 5, ttl: 60000 } }) reset(@Body() body: SetupPasswordDto) { return this.auth.activateWithSetupToken(body.setupToken, body.password); }
+  @Post('forgot-password') @Throttle({ default: { limit: 5, ttl: 60000 } }) forgot(@Body() body: ForgotPasswordDto) { return this.auth.requestPasswordReset(body.email); }
+  @Post('reset-password') @Throttle({ default: { limit: 5, ttl: 60000 } }) reset(@Body() body: ResetPasswordDto) { return this.auth.resetPassword(body.token, body.password); }
+  @Post('activate-account') @Throttle({ default: { limit: 5, ttl: 60000 } }) activate(@Body() body: SetupPasswordDto) { return this.auth.activateWithSetupToken(body.setupToken, body.password); }
 }

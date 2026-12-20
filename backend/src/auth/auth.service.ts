@@ -4,11 +4,13 @@ import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { Model, Types } from 'mongoose';
+import { ConfigService } from '@nestjs/config';
+import nodemailer from 'nodemailer';
 import { AuditLog, AuditLogDocument, PasswordReset, PasswordResetDocument, RefreshToken, RefreshTokenDocument, User, UserDocument, UserRole } from './auth.schemas';
 
 @Injectable()
 export class AuthService {
-  constructor(@InjectModel(User.name) private users: Model<UserDocument>, @InjectModel(RefreshToken.name) private tokens: Model<RefreshTokenDocument>, @InjectModel(PasswordReset.name) private resets: Model<PasswordResetDocument>, @InjectModel(AuditLog.name) private audit: Model<AuditLogDocument>, private jwt: JwtService) {}
+  constructor(@InjectModel(User.name) private users: Model<UserDocument>, @InjectModel(RefreshToken.name) private tokens: Model<RefreshTokenDocument>, @InjectModel(PasswordReset.name) private resets: Model<PasswordResetDocument>, @InjectModel(AuditLog.name) private audit: Model<AuditLogDocument>, private jwt: JwtService, private config: ConfigService) {}
   async bootstrapAdmin(email?: string, password?: string) {
     if (!email || !password || password.length < 12) return;
     if (await this.users.exists({ email: email.toLowerCase() })) return;
@@ -105,5 +107,36 @@ export class AuthService {
     if (!reset) throw new UnauthorizedException('Invalid or expired setup token');
     await this.users.updateOne({ _id: reset.userId }, { $set: { passwordHash: await bcrypt.hash(password, 12), active: true } });
     await this.audit.create({ actorId: String(reset.userId), action: 'auth.account_activated' }); return { ok: true };
+  }
+  async requestPasswordReset(email: string) {
+    const generic = { ok: true, message: 'If the account exists, reset instructions will be sent.' };
+    const user = await this.users.findOne({ email: email.toLowerCase(), active: true });
+    if (!user) return generic;
+    const rawToken = randomBytes(32).toString('base64url');
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    await this.resets.updateMany({ userId: user._id, used: false }, { $set: { used: true } });
+    await this.resets.create({ userId: user._id, tokenHash, expiresAt: new Date(Date.now() + 60 * 60 * 1000), used: false });
+    const webUrl = this.config.get<string>('WEB_URL') ?? this.config.get<string>('FRONTEND_URL') ?? '';
+    const link = `${webUrl.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    const host = this.config.get<string>('SMTP_HOST');
+    const from = this.config.get<string>('SMTP_FROM');
+    if (host && from) {
+      const transport = nodemailer.createTransport({ host, port: Number(this.config.get('SMTP_PORT') ?? 587), secure: Number(this.config.get('SMTP_PORT') ?? 587) === 465, auth: this.config.get('SMTP_USER') ? { user: this.config.get('SMTP_USER'), pass: this.config.get('SMTP_PASSWORD') } : undefined });
+      await transport.sendMail({ from, to: user.email, subject: 'Reset your password', text: `Use this link within one hour: ${link}` });
+    } else if (this.config.get('NODE_ENV') === 'development') {
+      console.info(`Development password reset link for ${user.email}: ${link}`);
+    }
+    await this.audit.create({ actorId: user.id, action: 'auth.password_reset_requested' });
+    return generic;
+  }
+  async resetPassword(token: string, password: string) {
+    if (token.length < 32) throw new UnauthorizedException('Invalid or expired reset token');
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const reset = await this.resets.findOneAndUpdate({ tokenHash, used: false, expiresAt: { $gt: new Date() } }, { $set: { used: true } }, { new: true });
+    if (!reset) throw new UnauthorizedException('Invalid or expired reset token');
+    await this.users.updateOne({ _id: reset.userId }, { $set: { passwordHash: await bcrypt.hash(password, 12) } });
+    await this.logoutForUser(String(reset.userId));
+    await this.audit.create({ actorId: String(reset.userId), action: 'auth.password_reset' });
+    return { ok: true };
   }
 }
