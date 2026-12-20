@@ -34,6 +34,7 @@ export class VisibilityResult {
   @Prop({ type: [String], default: [] }) brandsMentioned: string[];
   @Prop({ type: [String], default: [] }) citations: string[];
   @Prop({ default: 'UNVERIFIED_MODEL_OUTPUT', enum: ['UNVERIFIED_MODEL_OUTPUT', 'VERIFIED'] }) citationStatus: string;
+  @Prop({ type: [Object], default: [] }) citationVerifications: Record<string, unknown>[];
   @Prop({ required: true, default: false }) valid: boolean;
   @Prop() latencyMs?: number;
   @Prop() promptTokens?: number;

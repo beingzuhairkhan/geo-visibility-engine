@@ -65,7 +65,7 @@ function Visibility() {
     <section className="main">
       <header><div><p className="eyebrow">BENCHMARKS</p><h1>AI Visibility</h1></div><button disabled={busy} onClick={() => void run()}>{busy ? 'Running…' : 'Run Groq benchmark'}</button></header>
       <p>Results come from the configured Groq model only. They do not represent ChatGPT, Gemini, Perplexity or Google AI Overviews.</p>
-      <p>URLs in answers are unverified model output; they are not confirmed citations.</p>
+      <p>URL reachability is checked securely. This does not verify that a source supports the answer's claims.</p>
       {message && <p role="status">{message}</p>}
       <h2>Benchmark history</h2>
       {runs.length ? runs.map((item) => <article key={item.runId}><b>{item.status}</b> · {item.modelProvider}:{item.model} · {new Date(item.runDate).toLocaleString()} · {item.totalQuestions} questions</article>) : <div className="empty">No benchmark runs.</div>}
@@ -73,7 +73,11 @@ function Visibility() {
       {results.length ? results.slice(0, 50).map((item) => <article key={`${item.runId}-${item.questionId}`}>
         <h3>{item.question}</h3><p>{item.valid ? item.generatedAnswer : `Invalid answer: ${item.error ?? 'unavailable'}`}</p>
         <p>Brands: {(item.brandsMentioned ?? []).join(', ') || 'None detected'}</p>
-        {(item.citations ?? []).map((url: string) => <p key={url}><a href={url} target="_blank" rel="noreferrer">{url}</a></p>)}
+        <p>Citation URL status: {item.citationStatus === 'VERIFIED' ? 'All URLs reachable' : 'Unverified'}</p>
+        {(item.citations ?? []).map((url: string) => {
+          const verification = item.citationVerifications?.find((entry: { url: string }) => entry.url === url);
+          return <p key={url}><a href={url} target="_blank" rel="noreferrer">{url}</a> · {verification?.status ?? 'UNVERIFIED'}{verification?.httpStatus ? ` (${verification.httpStatus})` : ''}</p>;
+        })}
       </article>) : <div className="empty">No answers yet.</div>}
     </section>
   </main>;
