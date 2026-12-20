@@ -1,4 +1,4 @@
-import { contentHash, normalizeUrl, stableSignalKey } from './identity';
+import { contentHash, isNearDuplicate, normalizeUrl, stableSignalKey } from './identity';
 
 describe('signal identity normalization', () => {
   it.each([
@@ -50,6 +50,28 @@ describe('signal identity normalization', () => {
 
   it('uses a stable identity when all optional identifiers are absent', () => {
     expect(stableSignalKey('web')).toBe(stableSignalKey('WEB'));
+  });
+
+  it('matches substantive excerpts with small wording changes', () => {
+    const original = 'Hair fall can increase after stress and illness, and a gentle routine with regular meals may support healthy growth over time.';
+    const edited = 'Hair fall can increase after stress or illness, and a gentle routine with regular meals may support healthy growth over time.';
+    expect(isNearDuplicate(original, edited)).toBe(true);
+  });
+
+  it('does not match short excerpts', () => {
+    expect(isNearDuplicate('Use a gentle shampoo', 'Try a mild cleanser')).toBe(false);
+  });
+
+  it('does not match unrelated substantive excerpts', () => {
+    expect(isNearDuplicate(
+      'Choosing a daily sunscreen requires broad spectrum protection, a comfortable texture, and consistent application throughout the day.',
+      'A balanced meal can include seasonal vegetables, grains, protein, and enough water to maintain a varied diet.',
+    )).toBe(false);
+  });
+
+  it('ignores repeated words when calculating excerpt overlap', () => {
+    const text = 'Hair fall care routine supports healthy hair growth through gentle cleansing, balanced nutrition, and regular scalp care.';
+    expect(isNearDuplicate(`${text} hair hair hair hair`, text)).toBe(true);
   });
 
   it('removes fragments, tracking parameters, and default ports while sorting retained query keys', () => {

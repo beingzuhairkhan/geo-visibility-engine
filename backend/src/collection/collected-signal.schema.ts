@@ -44,4 +44,5 @@ export const CollectedSignalSchema = SchemaFactory.createForClass(CollectedSigna
 CollectedSignalSchema.index({ sourcePlatform: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
 CollectedSignalSchema.index({ sourcePlatform: 1, canonicalUrl: 1 }, { unique: true, partialFilterExpression: { canonicalUrl: { $type: 'string' } } });
 CollectedSignalSchema.index({ contentHash: 1, lastSeenAt: -1 });
+CollectedSignalSchema.index({ lastSeenAt: -1, contentHash: 1 });
 CollectedSignalSchema.index({ processingStatus: 1, leaseExpiresAt: 1 });

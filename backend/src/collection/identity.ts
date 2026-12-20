@@ -29,6 +29,18 @@ export function contentHash(title?: string, content?: string, snippet?: string):
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
+export function isNearDuplicate(left?: string, right?: string, threshold = 0.88): boolean {
+  const tokens = (value?: string) => new Set(
+    (value ?? '').normalize('NFKC').toLocaleLowerCase('en').match(/[\p{L}\p{N}]{3,}/gu) ?? [],
+  );
+  const leftTokens = tokens(left);
+  const rightTokens = tokens(right);
+  if (leftTokens.size < 15 || rightTokens.size < 15) return false;
+  let intersection = 0;
+  for (const token of leftTokens) if (rightTokens.has(token)) intersection++;
+  return intersection / (leftTokens.size + rightTokens.size - intersection) >= threshold;
+}
+
 export function stableSignalKey(sourcePlatform: string, externalId?: string, canonicalUrl?: string, contentFingerprint?: string): string {
   const identity = externalId?.trim() || normalizeUrl(canonicalUrl) || canonicalUrl?.trim() || contentFingerprint || 'missing-identity';
   return createHash('sha256').update(`${sourcePlatform.toLowerCase()}\n${identity}`).digest('hex');

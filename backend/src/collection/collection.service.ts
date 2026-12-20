@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { CollectedSignal, CollectedSignalDocument } from './collected-signal.schema';
-import { contentHash, stableSignalKey } from './identity';
+import { contentHash, isNearDuplicate, stableSignalKey } from './identity';
 import { CollectionRun, CollectionRunDocument } from './collection.schema';
 import { SerperIndexedSearchProvider } from '../data-sources/serper.provider';
 import { SerpApiProvider, SerpSurface } from '../data-sources/serpapi.provider';
@@ -81,6 +81,15 @@ export class CollectionService {
           // Cross-provider exact-text deduplication is applied only to substantive excerpts;
           // titles alone are not enough evidence that two discussions are the same.
           if ((item.snippet?.trim().length ?? 0) >= 100) identityFilters.push({ contentHash: hash, snippet: { $exists: true, $ne: '' } });
+          if ((item.snippet?.trim().length ?? 0) >= 160) {
+            const candidates = await this.signals.find({
+              contentHash: { $ne: hash },
+              snippet: { $exists: true, $ne: '' },
+              lastSeenAt: { $gte: new Date(Date.now() - 180 * 24 * 60 * 60 * 1000) },
+            }).select('identityKey snippet').sort({ lastSeenAt: -1 }).limit(500).lean();
+            const match = candidates.find((candidate) => isNearDuplicate(item.snippet, candidate.snippet));
+            if (match) identityFilters.push({ identityKey: match.identityKey });
+          }
           let observationIdentityKey = identityKey;
           try {
             const outcome = await this.signals.updateOne({ $or: identityFilters }, { $setOnInsert: { ...item, identityKey, contentHash: hash, firstSeenAt: now, processingStatus: 'PENDING', observationCount: 0 }, $set: { lastSeenAt: now, lastCollectedAt: now, provider: item.provider, keyword: query } }, { upsert: true });
