@@ -32,6 +32,12 @@ export class CollectedSignal {
   @Prop() workerId?: string;
   @Prop() lockedAt?: Date;
   @Prop() leaseExpiresAt?: Date;
+  @Prop({ type: Object }) analysis?: Record<string, unknown>;
+  @Prop() analysisModel?: string;
+  @Prop() analysisLatencyMs?: number;
+  @Prop() analysisPromptVersion?: string;
+  @Prop() analysisPromptTokens?: number;
+  @Prop() analysisCompletionTokens?: number;
 }
 
 export const CollectedSignalSchema = SchemaFactory.createForClass(CollectedSignal);

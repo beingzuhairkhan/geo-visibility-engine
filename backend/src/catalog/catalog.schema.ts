@@ -25,6 +25,7 @@ export class Product {
   @Prop({ required: true }) name: string;
   @Prop({ required: true, unique: true, index: true }) canonicalUrl: string;
   @Prop({ required: true }) sourceUrl: string;
+  @Prop({ maxlength: 4000 }) description?: string;
   @Prop({ default: 'hair_care' }) category: string;
   @Prop({ default: 'public_product_page' }) verificationSource: string;
   @Prop() verifiedAt?: Date;
@@ -32,3 +33,5 @@ export class Product {
 }
 export type ProductDocument = HydratedDocument<Product>;
 export const ProductSchema = SchemaFactory.createForClass(Product);
+CompetitorSchema.index({ brandId: 1 }, { unique: true });
+ProductSchema.index({ brandId: 1, category: 1, active: 1 });

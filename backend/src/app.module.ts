@@ -11,6 +11,12 @@ import { DataSourcesModule } from './data-sources/data-sources.module';
 import { AuthModule } from './auth/auth.module';
 import { CollectionModule } from './collection/collection.module';
 import { ThrottlerGuard } from '@nestjs/throttler';
+import { AnalysisModule } from './analysis/analysis.module';
+import { ContentModule } from './content/content.module';
+import { VisibilityModule } from './visibility/visibility.module';
+import { ExportsModule } from './exports/exports.module';
+import { AnalyticsModule } from './analytics/analytics.module';
+import { CatalogModule } from './catalog/catalog.module';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -28,8 +34,24 @@ const envSchema = z.object({
   SERPAPI_API_KEY: z.string().optional(),
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
+  GROQ_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+  HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
+  JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
+  JWT_REFRESH_EXPIRES_IN: z.string().default('30d'),
+  INITIAL_ADMIN_EMAIL: z.string().email().optional(),
+  INITIAL_ADMIN_PASSWORD: z.string().optional(),
   REGISTRATION_ENABLED: z.enum(['true', 'false']).default('false'),
-});
+  COLLECTION_CRON: z.string().default('0 0 3 * * *'),
+  COLLECTION_QUERIES: z.string().default('hair fall India\nhair growth serum India\nrosemary oil hair India'),
+  ANALYSIS_CRON: z.string().optional(),
+  VISIBILITY_CRON: z.string().optional(),
+  EXPORT_CRON: z.string().optional(),
+  APP_TIMEZONE: z.string().default('Asia/Kolkata'),
+  PROVIDER_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
+  PROVIDER_RATE_LIMIT: z.coerce.number().int().positive().default(30),
+  BACKEND_URL: z.string().url().optional(),
+  GROQ_VISIBILITY_MODELS: z.string().optional(),
+}).refine((config) => config.JWT_ACCESS_SECRET !== config.JWT_REFRESH_SECRET, { message: 'JWT access and refresh secrets must be different', path: ['JWT_REFRESH_SECRET'] });
 
 @Module({
   imports: [
@@ -41,6 +63,12 @@ const envSchema = z.object({
     DataSourcesModule,
     AuthModule,
     CollectionModule,
+    AnalysisModule,
+    ContentModule,
+    VisibilityModule,
+    ExportsModule,
+    AnalyticsModule,
+    CatalogModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { normalizeUrl } from '../collection/identity';
 import { NormalizedSourceResult, SearchOptions } from './provider';
 
-export type SerpSurface = 'google' | 'bing' | 'youtube' | 'amazon' | 'google_news' | 'instagram_popular';
+export type SerpSurface = 'google' | 'bing' | 'youtube' | 'amazon' | 'google_news' | 'instagram_popular' | 'instagram_profile';
 export type TrendPoint = { date: string; timestamp?: number; query: string; interest: number | null };
 type RecordValue = Record<string, unknown>;
 @Injectable()
@@ -27,8 +27,9 @@ export class SerpApiProvider {
     const key = this.config.get<string>('SERPAPI_API_KEY');
     if (!key) throw new ServiceUnavailableException('SerpApi is not configured');
     const params = new URLSearchParams({ engine: surface === 'google_news' ? 'google' : surface, api_key: key });
-    const queryKey = surface === 'youtube' ? 'search_query' : surface === 'amazon' ? 'k' : surface === 'instagram_popular' ? 'keyword' : 'q';
-    params.set(queryKey, query); params.set('gl', options.country ?? 'in'); params.set('hl', options.language ?? 'en');
+    const queryKey = surface === 'youtube' ? 'search_query' : surface === 'amazon' ? 'k' : surface === 'instagram_popular' ? 'keyword' : surface === 'instagram_profile' ? 'profile_id' : 'q';
+    if (surface === 'instagram_profile' && !/^[A-Za-z0-9._]{1,30}$/.test(query)) throw new ServiceUnavailableException('Instagram profile search requires a public username');
+    params.set(queryKey, query); if (surface !== 'instagram_profile') { params.set('gl', options.country ?? 'in'); params.set('hl', options.language ?? 'en'); }
     if (surface === 'amazon') params.set('amazon_domain', 'amazon.in');
     if (surface === 'google_news') params.set('tbm', 'nws');
     const timeoutMs = options.timeoutMs ?? Number(this.config.get('HTTP_TIMEOUT_MS') ?? 15000);
@@ -38,22 +39,35 @@ export class SerpApiProvider {
     const payload = await response.json() as RecordValue;
     if (typeof payload.error === 'string') throw new ServiceUnavailableException(`SerpApi error: ${payload.error.slice(0, 240)}`);
     const rows = this.rows(surface, payload);
-    const contentType = surface === 'amazon' ? 'commerce_search_result' : surface === 'youtube' ? 'video_search_result' : surface === 'instagram_popular' ? 'popular_indexed_post' : 'search_result';
+    const contentType = surface === 'amazon' ? 'commerce_search_result' : surface === 'youtube' ? 'video_search_result' : surface.startsWith('instagram_') ? 'public_instagram_result' : 'search_result';
     return rows.flatMap((row) => {
-      const sourceUrl = typeof row.link === 'string' ? row.link : typeof row.url === 'string' ? row.url : undefined;
-      const title = typeof row.title === 'string' ? row.title : typeof row.name === 'string' ? row.name : undefined;
+      const shortcode = typeof row.shortcode === 'string' ? row.shortcode : undefined;
+      const owner = row.owner && typeof row.owner === 'object' ? row.owner as RecordValue : undefined;
+      const username = typeof owner?.username === 'string' ? owner.username : query;
+      const sourceUrl = typeof row.link === 'string' ? row.link : typeof row.url === 'string' ? row.url : shortcode ? `https://www.instagram.com/p/${shortcode}/` : surface === 'instagram_profile' ? `https://www.instagram.com/${username}/` : undefined;
+      const title = typeof row.title === 'string' ? row.title : typeof row.name === 'string' ? row.name : typeof row.full_name === 'string' ? row.full_name : surface.startsWith('instagram_') ? `${username} public Instagram post` : undefined;
       if (!sourceUrl || !title) return [];
       const canonicalUrl = normalizeUrl(sourceUrl); if (!canonicalUrl) return [];
       const host = new URL(canonicalUrl).hostname.toLowerCase();
-      const sourcePlatform = surface === 'google' || surface === 'bing' || surface === 'google_news' ? host.includes('reddit.com') ? 'reddit' : host.includes('quora.com') ? 'quora' : host.includes('instagram.com') ? 'instagram' : surface === 'google_news' ? 'news' : 'web' : surface === 'instagram_popular' ? 'instagram' : surface;
+      const sourcePlatform = surface === 'google' || surface === 'bing' || surface === 'google_news' ? host.includes('reddit.com') ? 'reddit' : host.includes('quora.com') ? 'quora' : host.includes('instagram.com') ? 'instagram' : surface === 'google_news' ? 'news' : 'web' : surface.startsWith('instagram_') ? 'instagram' : surface;
       const rawDate = row.date ?? row.published_date;
       const parsedDate = typeof rawDate === 'string' ? new Date(rawDate) : undefined;
-      const externalId = typeof row.asin === 'string' ? row.asin : typeof row.id === 'string' ? row.id : undefined;
-      const snippet = typeof row.snippet === 'string' ? row.snippet : typeof row.description === 'string' ? row.description : typeof row.caption === 'string' ? row.caption : undefined;
-      return [{ sourcePlatform, provider: 'serpapi', collectionMethod: surface, sourceUrl, canonicalUrl, externalId, title, snippet, keyword: query, contentType: contentType as NormalizedSourceResult['contentType'], publishedAt: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : undefined, metadata: { engine: surface, position: row.position, dataNature: surface === 'amazon' ? 'product_listing' : surface === 'youtube' ? 'video_search_no_comments' : surface === 'instagram_popular' ? 'instagram_popular_results' : undefined } }];
+      const externalId = typeof row.asin === 'string' ? row.asin : typeof row.id === 'string' ? row.id : shortcode;
+      const captions = Array.isArray(row.media_captions) ? row.media_captions.filter((value): value is string => typeof value === 'string').join(' ') : undefined;
+      const snippet = typeof row.snippet === 'string' ? row.snippet : typeof row.description === 'string' ? row.description : typeof row.caption === 'string' ? row.caption : captions;
+      return [{ sourcePlatform, provider: 'serpapi', collectionMethod: surface, sourceUrl, canonicalUrl, externalId, title, snippet, keyword: query, contentType: contentType as NormalizedSourceResult['contentType'], publishedAt: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : undefined, metadata: { engine: surface, position: row.position, dataNature: surface === 'amazon' ? 'product_listing' : surface === 'youtube' ? 'video_search_no_comments' : surface === 'instagram_popular' ? 'instagram_popular_results' : surface === 'instagram_profile' ? 'public_profile_posts_first_page' : undefined } }];
     }).slice(0, Math.min(Math.max(options.limit ?? 10, 1), 100));
   }
   private rows(surface: SerpSurface, payload: RecordValue): RecordValue[] {
+    if (surface === 'instagram_profile') {
+      const profile = payload.profile_results;
+      if (profile === undefined) return [];
+      if (!profile || typeof profile !== 'object' || Array.isArray(profile)) throw new ServiceUnavailableException('SerpApi Instagram profile response was invalid');
+      const posts = (profile as RecordValue).posts;
+      if (posts === undefined) return [];
+      if (!Array.isArray(posts)) throw new ServiceUnavailableException('SerpApi Instagram profile posts were invalid');
+      return posts.filter((row): row is RecordValue => Boolean(row) && typeof row === 'object' && !Array.isArray(row));
+    }
     const key = surface === 'youtube' ? 'video_results' : surface === 'google_news' ? 'news_results' : surface === 'instagram_popular' ? 'popular_results' : 'organic_results';
     const rows = payload[key];
     if (rows === undefined) return [];

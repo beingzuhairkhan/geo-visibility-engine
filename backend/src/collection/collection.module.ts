@@ -8,5 +8,8 @@ import { CollectionRun, CollectionRunSchema } from './collection.schema';
 import { CollectionController } from './collection.controller';
 import { CollectionService } from './collection.service';
 import { CollectionProcessor } from './collection.processor';
-@Module({ imports: [MongooseModule.forFeature([{ name: CollectedSignal.name, schema: CollectedSignalSchema }, { name: CollectionRun.name, schema: CollectionRunSchema }]), BullModule.registerQueue({ name: 'collection-queue', defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 2000 } } }), DataSourcesModule, AuthModule], controllers: [CollectionController], providers: [CollectionService, CollectionProcessor], exports: [CollectionService] })
+import { SignalObservation, SignalObservationSchema } from './signal-observation.schema';
+import { CollectionScheduler } from './collection.scheduler';
+import { PipelineExecution, PipelineExecutionSchema } from './pipeline-execution.schema';
+@Module({ imports: [MongooseModule.forFeature([{ name: CollectedSignal.name, schema: CollectedSignalSchema }, { name: CollectionRun.name, schema: CollectionRunSchema }, { name: SignalObservation.name, schema: SignalObservationSchema }, { name: PipelineExecution.name, schema: PipelineExecutionSchema }]), BullModule.registerQueue({ name: 'collection-queue', defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 2000 } } }), BullModule.registerQueue({ name: 'analysis-queue' }), DataSourcesModule, AuthModule], controllers: [CollectionController], providers: [CollectionService, CollectionProcessor, CollectionScheduler], exports: [CollectionService] })
 export class CollectionModule {}

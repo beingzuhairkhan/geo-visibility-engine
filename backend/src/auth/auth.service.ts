@@ -1,14 +1,14 @@
-import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { Model, Types } from 'mongoose';
-import { RefreshToken, RefreshTokenDocument, User, UserDocument, UserRole } from './auth.schemas';
+import { AuditLog, AuditLogDocument, PasswordReset, PasswordResetDocument, RefreshToken, RefreshTokenDocument, User, UserDocument, UserRole } from './auth.schemas';
 
 @Injectable()
 export class AuthService {
-  constructor(@InjectModel(User.name) private users: Model<UserDocument>, @InjectModel(RefreshToken.name) private tokens: Model<RefreshTokenDocument>, private jwt: JwtService) {}
+  constructor(@InjectModel(User.name) private users: Model<UserDocument>, @InjectModel(RefreshToken.name) private tokens: Model<RefreshTokenDocument>, @InjectModel(PasswordReset.name) private resets: Model<PasswordResetDocument>, @InjectModel(AuditLog.name) private audit: Model<AuditLogDocument>, private jwt: JwtService) {}
   async bootstrapAdmin(email?: string, password?: string) {
     if (!email || !password || password.length < 12) return;
     if (await this.users.exists({ email: email.toLowerCase() })) return;
@@ -23,6 +23,7 @@ export class AuthService {
   async login(email: string, password: string) {
     const user = await this.users.findOne({ email: email.toLowerCase(), active: true }).select('+passwordHash');
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) throw new UnauthorizedException('Invalid email or password');
+    await this.audit.create({ actorId: user.id, action: 'auth.login' });
     return this.issue(user);
   }
   private async issue(user: UserDocument, familyId: string = randomUUID()) {
@@ -52,4 +53,41 @@ export class AuthService {
   }
   async logoutForUser(id: string) { await this.tokens.updateMany({ userId: id }, { $set: { revoked: true } }); }
   async me(id: string) { const user = await this.users.findById(id); if (!user || !user.active) throw new UnauthorizedException(); return { id: user.id, email: user.email, name: user.name, role: user.role }; }
+
+  async listUsers() { return this.users.find().select('email name role active createdAt updatedAt').sort({ createdAt: -1 }).limit(500).lean(); }
+  async createUser(input: { email: string; name: string; role: UserRole }, actorId: string, actorRole: UserRole) {
+    if (input.role === UserRole.SUPER_ADMIN && actorRole !== UserRole.SUPER_ADMIN) throw new ForbiddenException('Only a super-admin may create a super-admin');
+    const rawToken = randomBytes(32).toString('base64url');
+    const user = await this.users.create({ email: input.email.toLowerCase(), name: input.name.trim(), role: input.role, passwordHash: await bcrypt.hash(randomBytes(48).toString('hex'), 12), active: false });
+    await this.resets.create({ userId: user._id, tokenHash: createHash('sha256').update(rawToken).digest('hex'), expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) });
+    await this.audit.create({ actorId, action: 'user.invited', targetId: user.id, metadata: { role: user.role } });
+    return { user: { id: user.id, email: user.email, name: user.name, role: user.role, active: user.active }, setupToken: rawToken, expiresInSeconds: 86400 };
+  }
+  async setRole(id: string, role: UserRole, actorId: string) {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('User not found');
+    const user = await this.users.findByIdAndUpdate(id, { $set: { role } }, { new: true }).select('email name role active');
+    if (!user) throw new NotFoundException('User not found');
+    await this.audit.create({ actorId, action: 'user.role_changed', targetId: id, metadata: { role } }); return user;
+  }
+  async setActive(id: string, active: boolean, actorId: string, self: boolean) {
+    if (self && !active) throw new BadRequestException('You cannot deactivate your own account');
+    const user = await this.users.findByIdAndUpdate(id, { $set: { active } }, { new: true }).select('email name role active');
+    if (!user) throw new NotFoundException('User not found');
+    if (!active) await this.tokens.updateMany({ userId: id }, { $set: { revoked: true } });
+    await this.audit.create({ actorId, action: active ? 'user.activated' : 'user.deactivated', targetId: id }); return user;
+  }
+  async changePassword(id: string, currentPassword: string, newPassword: string) {
+    const user = await this.users.findById(id).select('+passwordHash');
+    if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) throw new UnauthorizedException('Current password is invalid');
+    user.passwordHash = await bcrypt.hash(newPassword, 12); await user.save(); await this.logoutForUser(id);
+    await this.audit.create({ actorId: id, action: 'auth.password_changed' }); return { ok: true };
+  }
+  async activateWithSetupToken(token: string, password: string) {
+    if (token.length < 32) throw new UnauthorizedException('Invalid or expired setup token');
+    const hash = createHash('sha256').update(token).digest('hex');
+    const reset = await this.resets.findOneAndUpdate({ tokenHash: hash, used: false, expiresAt: { $gt: new Date() } }, { $set: { used: true } }, { new: true });
+    if (!reset) throw new UnauthorizedException('Invalid or expired setup token');
+    await this.users.updateOne({ _id: reset.userId }, { $set: { passwordHash: await bcrypt.hash(password, 12), active: true } });
+    await this.audit.create({ actorId: String(reset.userId), action: 'auth.account_activated' }); return { ok: true };
+  }
 }

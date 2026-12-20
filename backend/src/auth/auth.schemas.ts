@@ -26,3 +26,25 @@ export class RefreshToken {
 export type RefreshTokenDocument = HydratedDocument<RefreshToken>;
 export const RefreshTokenSchema = SchemaFactory.createForClass(RefreshToken);
 RefreshTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+@Schema({ timestamps: true })
+export class PasswordReset {
+  @Prop({ type: Types.ObjectId, ref: User.name, required: true, index: true }) userId: Types.ObjectId;
+  @Prop({ required: true, unique: true, select: false }) tokenHash: string;
+  @Prop({ required: true, index: true }) expiresAt: Date;
+  @Prop({ default: false, index: true }) used: boolean;
+}
+export type PasswordResetDocument = HydratedDocument<PasswordReset>;
+export const PasswordResetSchema = SchemaFactory.createForClass(PasswordReset);
+PasswordResetSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+@Schema({ timestamps: true })
+export class AuditLog {
+  @Prop({ index: true }) actorId?: string;
+  @Prop({ required: true, index: true }) action: string;
+  @Prop() targetId?: string;
+  @Prop({ type: Object }) metadata?: Record<string, unknown>;
+}
+export type AuditLogDocument = HydratedDocument<AuditLog>;
+export const AuditLogSchema = SchemaFactory.createForClass(AuditLog);
+AuditLogSchema.index({ createdAt: -1 });

@@ -29,7 +29,7 @@ export function contentHash(title?: string, content?: string, snippet?: string):
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
-export function stableSignalKey(sourcePlatform: string, externalId?: string, canonicalUrl?: string): string {
-  const identity = externalId?.trim() || normalizeUrl(canonicalUrl) || canonicalUrl?.trim() || 'missing-identity';
+export function stableSignalKey(sourcePlatform: string, externalId?: string, canonicalUrl?: string, contentFingerprint?: string): string {
+  const identity = externalId?.trim() || normalizeUrl(canonicalUrl) || canonicalUrl?.trim() || contentFingerprint || 'missing-identity';
   return createHash('sha256').update(`${sourcePlatform.toLowerCase()}\n${identity}`).digest('hex');
 }

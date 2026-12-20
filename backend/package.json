@@ -6,6 +6,7 @@
     "start:dev": "nest start --watch",
     "build": "nest build",
     "start": "node dist/main.js",
+    "start:worker": "node dist/worker.js",
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand"
   },
@@ -35,16 +36,15 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@nestjs/cli": "^10.4.9",
-    "@nestjs/schematics": "^10.2.3",
-    "@nestjs/testing": "^10.4.15",
+    "@nestjs/cli": "^11.0.15",
+    "@nestjs/testing": "^12.0.1",
     "@types/bcrypt": "^6.0.0",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.10.5",
     "@types/passport-jwt": "^4.0.2",
-    "jest": "^30.5.2",
+    "jest": "30.4.2",
     "json5": "^2.2.3",
     "ts-jest": "^29.4.15",
     "typescript": "^5.7.2"

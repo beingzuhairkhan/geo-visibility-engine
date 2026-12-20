@@ -19,4 +19,10 @@ describe('SerpApiProvider', () => {
     const provider = new SerpApiProvider(new ConfigService({}));
     await expect(provider.search('bing', 'hair fall')).rejects.toThrow('not configured');
   });
+  it('normalizes public Instagram profile posts with their supported source method', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ profile_results: { username: 'pilgrim', posts: [{ id: 'post-1', shortcode: 'abc123', media_captions: ['Public caption'] }] } }) }) as jest.Mock;
+    const provider = new SerpApiProvider(new ConfigService({ SERPAPI_API_KEY: 'test' }));
+    const rows = await provider.search('instagram_profile', 'pilgrim');
+    expect(rows).toHaveLength(1); expect(rows[0]).toMatchObject({ sourcePlatform: 'instagram', collectionMethod: 'instagram_profile', sourceUrl: 'https://www.instagram.com/p/abc123/', externalId: 'post-1', snippet: 'Public caption' });
+  });
 });
