@@ -77,6 +77,9 @@ function Dashboard() {
   const latestRun = visibilityRuns.find((run) => run.status === 'COMPLETED' || run.status === 'PARTIAL') ?? visibilityRuns[0];
   const latestRunResults = latestRun ? results.filter((result) => result.runId === latestRun.runId) : [];
   const latestAnswers = latestRunResults.filter((result) => result.valid);
+  const pilgrimShare = latestAnswers.length
+    ? latestAnswers.filter((answer) => brandMentioned(answer.brandsMentioned, 'Pilgrim')).length / latestAnswers.length * 100
+    : 0;
   const voice = useMemo(() => COMPETITORS.map((brand) => ({
     brand,
     mentions: latestAnswers.filter((answer) => brandMentioned(answer.brandsMentioned, brand)).length,
