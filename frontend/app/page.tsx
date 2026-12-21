@@ -147,7 +147,6 @@ function Dashboard() {
       <Panel title="Share of voice" detail={latestRun ? `Latest run · ${formatDate(latestRun.runDate, true)}` : 'No completed visibility run yet.'}>
         {loading && !visibilityRuns.length ? <LoadingState label="Loading benchmark results…" /> : latestRunResults.length
           ? <div className="pilgrim-voice">
-            <div className="pilgrim-focus"><div><small>PRIMARY BRAND</small><strong>Pilgrim</strong><span>{pilgrimMentions} of {latestAnswers.length} valid answers</span></div><b>{pilgrimShare.toFixed(1)}%</b></div>
             <div className="chart-box">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData} margin={{ top: 8, right: 8, left: -18, bottom: 4 }}>
