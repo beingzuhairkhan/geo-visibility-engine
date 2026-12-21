@@ -3,12 +3,12 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Activity, BarChart3, CircleHelp, FileText, LayoutDashboard, CalendarClock, Lightbulb, Menu, X } from 'lucide-react';
+import { Activity, BarChart3, CircleHelp, Download, FileText, LayoutDashboard, CalendarClock, Lightbulb, Menu, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuth } from './auth';
 
 const groups: Array<{ label: string; items: Array<{ href: string; label: string; icon: LucideIcon }> }> = [
-  { label: 'Workspace', items: [{ href: '/', label: 'Dashboard', icon: LayoutDashboard }, { href: '/signals', label: 'Signals', icon: Activity }, { href: '/questions', label: 'Questions', icon: CircleHelp }, { href: '/opportunities', label: 'Opportunities', icon: Lightbulb }, { href: '/content', label: 'Drafts', icon: FileText }, { href: '/visibility', label: 'Share of Voice', icon: BarChart3 }, { href: '/schedules', label: 'Schedules', icon: CalendarClock }] },
+  { label: 'Workspace', items: [{ href: '/', label: 'Dashboard', icon: LayoutDashboard }, { href: '/signals', label: 'Signals', icon: Activity }, { href: '/questions', label: 'Questions', icon: CircleHelp }, { href: '/opportunities', label: 'Opportunities', icon: Lightbulb }, { href: '/content', label: 'Drafts', icon: FileText }, { href: '/visibility', label: 'Share of Voice', icon: BarChart3 }, { href: '/reports', label: 'Reports & CSV', icon: Download }, { href: '/schedules', label: 'Schedules', icon: CalendarClock }] },
 ];
 
 export function AppSidebar() {

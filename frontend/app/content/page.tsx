@@ -21,7 +21,9 @@ function Drafts() {
   const [selectedId, setSelectedId] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -39,6 +41,26 @@ function Drafts() {
   }, [token]);
 
   useEffect(() => { void load(); }, [load]);
+  async function generateTopDrafts() {
+    if (!token) return;
+    setGenerating(true);
+    setError('');
+    setMessage('Generating source-backed drafts…');
+    try {
+      const result = await apiRequest<{ content?: { available?: number; required?: number } }>('/exports/generate', token, { method: 'POST' });
+      await load();
+      const available = result.content?.available ?? 0;
+      const required = result.content?.required ?? 3;
+      setMessage(available
+        ? `${available} of ${required} source-backed drafts available. Reports and Markdown files refreshed.`
+        : 'No drafts generated: there are no eligible source-backed opportunities, or the AI provider is unavailable.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Draft generation failed');
+      setMessage('');
+    } finally {
+      setGenerating(false);
+    }
+  }
   const filtered = useMemo(() => drafts
     .filter((draft) => `${draft.title} ${draft.contentMarkdown}`.toLowerCase().includes(search.trim().toLowerCase()))
     .slice(0, 3), [drafts, search]);
@@ -52,9 +74,9 @@ function Drafts() {
     searchValue={search}
     searchPlaceholder="Search draft title or content"
     onSearchChange={setSearch}
-    actionLabel="Refresh"
-    actionBusy={loading}
-    onAction={() => void load()}
+    actionLabel="Generate top drafts"
+    actionBusy={loading || generating}
+    onAction={() => void generateTopDrafts()}
   >
     <StatCards stats={[
       { label: 'Drafts', value: loading ? '—' : filtered.length, detail: 'Latest matching drafts' },
@@ -62,6 +84,7 @@ function Drafts() {
       { label: 'Draft status', value: selected?.status ?? '—', detail: selected?.contentType ?? 'No draft selected' },
       { label: 'Saved drafts', value: loading ? '—' : drafts.length, detail: `${sourceCount} supporting links total` },
     ]} />
+    {message && <p className="status-message" role="status">{message}</p>}
     {error && <ErrorState message={error} onRetry={() => void load()} />}
     <div className="draft-layout">
       <Panel title="Draft library" detail="Select a draft to preview its Markdown.">
