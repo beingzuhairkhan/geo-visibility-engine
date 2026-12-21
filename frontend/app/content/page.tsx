@@ -47,13 +47,17 @@ function Drafts() {
     setError('');
     setMessage('Generating source-backed drafts…');
     try {
-      const result = await apiRequest<{ content?: { available?: number; required?: number } }>('/exports/generate', token, { method: 'POST' });
+      const result = await apiRequest<{ content?: { available?: number; required?: number; generated?: number; failures?: Array<{ error: string }> } }>('/exports/generate', token, { method: 'POST' });
       await load();
       const available = result.content?.available ?? 0;
       const required = result.content?.required ?? 3;
+      const generated = result.content?.generated ?? 0;
+      const failures = result.content?.failures ?? [];
       setMessage(available
-        ? `${available} of ${required} source-backed drafts available. Reports and Markdown files refreshed.`
-        : 'No drafts generated: there are no eligible source-backed opportunities, or the AI provider is unavailable.');
+        ? `Generated ${generated} Pilgrim-focused drafts; ${available} of ${required} source-backed Markdown files exported.${failures.length ? ` ${failures.length} AI call(s) failed; evidence-only outlines were used and details were logged.` : ''}`
+        : failures.length
+          ? `No eligible drafts were exported. AI errors were logged; check source evidence and configured Groq/Sarvam keys.`
+          : 'No eligible source-backed opportunities were found; no draft was fabricated.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Draft generation failed');
       setMessage('');

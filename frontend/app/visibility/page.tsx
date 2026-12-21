@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiRequest, brandMentioned, EmptyState, ErrorState, formatDate, LoadingState, PageShell, Panel, SourceLink, StatCards, StatusBadge } from '../components/ui';
 import { Protected, useAuth } from '../auth';
 
@@ -48,7 +48,7 @@ function Visibility() {
   }, [token]);
 
   useEffect(() => { void load(); }, [load]);
-  const latestRun = runs[0];
+  const latestRun = runs.find((run) => run.status === 'COMPLETED' || run.status === 'PARTIAL') ?? runs[0];
   const latestResults = useMemo(() => latestRun ? results.filter((result) => result.runId === latestRun.runId) : [], [latestRun, results]);
   const validResults = latestResults.filter((result) => result.valid);
   const pilgrimMentions = validResults.filter((answer) => brandMentioned(answer.brandsMentioned, 'Pilgrim')).length;
@@ -77,7 +77,7 @@ function Visibility() {
     });
   });
   const filteredRows = tableRows.filter((row) => `${row.provider} ${row.model} ${row.brand}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const chartData = COMPETITORS.map((brand) => {
+  const chartData = BRANDS.map((brand) => {
     const answersForProvider = (provider: string) => validResults.filter((answer) => answer.modelProvider === provider);
     const groq = answersForProvider('groq');
     const sarvam = answersForProvider('sarvam');
@@ -140,13 +140,14 @@ function Visibility() {
     <div className="page-grid">
       <Panel title="Mention share by brand" detail={latestRun ? `Latest run · ${formatDate(latestRun.runDate, true)}` : 'Run a benchmark to measure visibility.'}>
         {loading && !latestRun ? <LoadingState label="Loading visibility…" />
-          : validResults.length ? <div className="chart-box">
+          : latestResults.length ? <div className="chart-box">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 8, right: 8, left: -18, bottom: 4 }}>
                 <CartesianGrid stroke="var(--line)" vertical={false} />
                 <XAxis dataKey="brand" tick={{ fill: 'var(--muted)', fontSize: 10 }} interval={0} angle={-12} textAnchor="end" height={48} />
                 <YAxis unit="%" domain={[0, 100]} tick={{ fill: 'var(--muted)', fontSize: 10 }} />
                 <Tooltip formatter={(value) => [`${Number(value).toFixed(1)}%`, 'Answer share']} />
+                <Legend />
                 <Bar dataKey="Groq" fill="var(--chart-a)" radius={[3, 3, 0, 0]} />
                 <Bar dataKey="Sarvam" fill="var(--chart-b)" radius={[3, 3, 0, 0]} />
               </BarChart>

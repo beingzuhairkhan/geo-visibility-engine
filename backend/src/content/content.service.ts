@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { ContentDraft, ContentDraftDocument } from './content.schema';
@@ -10,6 +10,7 @@ import { discussionSourceUrls, isQuestionSupportedBySignal, isValidHairQuestion,
 import { WorkspaceContext } from '../auth/workspace-scope';
 @Injectable()
 export class ContentService {
+  private readonly logger = new Logger(ContentService.name);
   constructor(
     @InjectModel(ContentDraft.name) private drafts: Model<ContentDraftDocument>,
     @InjectModel(QuestionGroup.name) private groups: Model<QuestionGroupDocument>,
@@ -118,20 +119,52 @@ export class ContentService {
     const existing = await this.drafts.find({
       questionGroupId: { $in: groupIds },
       status: { $in: ['DRAFT', 'IN_REVIEW', 'APPROVED', 'PUBLISHED'] },
-    }).select('questionGroupId').lean();
-    const drafted = new Set(existing.map((draft) => draft.questionGroupId));
+    }).select('questionGroupId status generatedBy').lean();
+    const existingByGroup = new Map(existing.map((draft) => [draft.questionGroupId, draft]));
+    const drafted = new Set(existing.filter((draft) => draft.status !== 'DRAFT' || draft.generatedBy?.includes('pilgrim-focus-v1')).map((draft) => draft.questionGroupId));
     const generated: string[] = [];
+    const failures: Array<{ groupId: string; error: string }> = [];
     for (const group of groups) {
       if (drafted.has(group.groupId)) continue;
       const contentType: 'article' | 'faq' = group.intent === 'purchase' ? 'article' : 'faq';
-      const output = await this.groq.generateDraft({
-        question: group.canonicalQuestion,
-        painPoints: group.painPoints ?? [],
-        supportingUrls: group.supportingUrls,
-        title: group.canonicalQuestion.slice(0, 180),
-        format: contentType,
-      });
-      await this.drafts.create({
+      let output: { markdown: string; provider: string; model: string };
+      try {
+        output = await this.groq.generateDraft({
+          question: group.canonicalQuestion,
+          painPoints: group.painPoints ?? [],
+          supportingUrls: group.supportingUrls,
+          title: group.canonicalQuestion.slice(0, 180),
+          format: contentType,
+        });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Draft generation failed for group ${group.groupId}: ${detail}`);
+        failures.push({ groupId: group.groupId, error: detail });
+        output = {
+          provider: 'evidence-outline',
+          model: 'pilgrim-focus-v1',
+          markdown: [
+            `# ${group.canonicalQuestion}`,
+            '',
+            '> Pilgrim-focused editorial outline; not medical guidance.',
+            '',
+            '## Reader question',
+            `The source-backed question is: "${group.canonicalQuestion}"`,
+            '',
+            '## Editorial goal',
+            'Evaluate Pilgrim as a possible option for this specific question. Mention a product only after its current details have been verified; do not make effectiveness or medical claims.',
+            '',
+            '## Suggested outline',
+            '- Restate the reader question without adding symptoms or outcomes.',
+            '- Check whether a currently verified Pilgrim product fits the stated product category.',
+            '- Include a recommendation only when verified product details support it; otherwise state that more product information is needed.',
+            '',
+            '## Supporting source discussions',
+            ...group.supportingUrls.map((url) => `- [Source discussion](${url})`),
+          ].join('\n'),
+        };
+      }
+      const draftFields = {
         workspaceId: WorkspaceContext.currentWorkspaceId(),
         questionGroupId: group.groupId,
         title: group.canonicalQuestion.slice(0, 180),
@@ -140,13 +173,19 @@ export class ContentService {
         contentMarkdown: output.markdown,
         supportingSourceUrls: group.supportingUrls,
         mentionedBrands: group.relatedBrands ?? [],
-        generatedBy: `scheduled:${output.provider}:${output.model}`,
+        generatedBy: `scheduled:pilgrim-focus-v1:${output.provider}:${output.model}`,
         status: 'DRAFT',
-      });
+      };
+      const previousDraft = existingByGroup.get(group.groupId);
+      if (previousDraft?.status === 'DRAFT') {
+        await this.drafts.updateOne({ questionGroupId: group.groupId, status: 'DRAFT' }, { $set: draftFields });
+      } else {
+        await this.drafts.create(draftFields);
+      }
       generated.push(group.groupId);
       drafted.add(group.groupId);
     }
-    return { generated: generated.length, available: groups.filter((group) => drafted.has(group.groupId)).length, required: limit, groupIds };
+    return { generated: generated.length, available: groups.filter((group) => drafted.has(group.groupId)).length, required: limit, groupIds, failures };
   }
   async opportunities() {
     const [groups, products] = await Promise.all([this.topEvidenceGroups(100), this.products.find({ active: true, brandId: { $exists: true } }).select('name canonicalUrl category verifiedAt').lean()]);

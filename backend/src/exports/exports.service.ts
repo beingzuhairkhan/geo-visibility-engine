@@ -91,7 +91,7 @@ export class ExportsService {
     return path;
   }
   async contentFiles() {
-    await this.content.ensureTopDrafts(3);
+    const generation = await this.content.ensureTopDrafts(3);
     const groups = await this.content.topEvidenceGroups(3);
     const groupIds = groups.map((group) => group.groupId);
     const drafts = await this.drafts.find({
@@ -109,6 +109,6 @@ export class ExportsService {
       }
     }
     if (files.length < 3) this.logger.warn(`Content export contains ${files.length}/3 source-backed drafts`);
-    return { files, available: files.length, required: 3 };
+    return { files, available: files.length, required: 3, generated: generation.generated, failures: generation.failures };
   }
 }
