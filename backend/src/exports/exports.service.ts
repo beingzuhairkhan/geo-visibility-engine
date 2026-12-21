@@ -52,18 +52,12 @@ export class ExportsService {
     const path = join(this.outputDir(), 'questions.csv'); await this.atomicWrite(path, text); return path;
   }
   async shareOfVoiceCsv() {
-    const runs = await this.runs.find({ status: 'COMPLETED' }).sort({ runDate: -1 }).lean();
+    const runs = await this.runs.find({ status: { $in: ['COMPLETED', 'PARTIAL'] } }).sort({ runDate: -1 }).lean();
     const rows: unknown[][] = [];
-    const latestByDateModel = new Map<string, typeof runs[number]>();
-    for (const run of runs) {
-      const runDate = run.runDate.toISOString().slice(0, 10);
-      const existing = latestByDateModel.get(runDate);
-      if (!existing || run.runDate > existing.runDate) latestByDateModel.set(runDate, run);
-    }
-    const emitted = new Set<string>();
+    const latestByDateModel = new Set<string>();
     const sourceRows: unknown[][] = [];
-    for (const run of latestByDateModel.values()) {
-      const results = await this.results.find({ runId: run.runId }).select('modelProvider model brandsMentioned valid').lean();
+    for (const run of runs) {
+      const results = await this.results.find({ runId: run.runId }).select('modelProvider model brandsMentioned valid citations').lean();
       const providers = new Map<string, { model: string; provider: string; answers: typeof results }>();
       for (const result of results) {
         const key = `${result.modelProvider}:${result.model}`;
@@ -74,8 +68,8 @@ export class ExportsService {
       for (const provider of providers.values()) {
         const runDate = run.runDate.toISOString().slice(0, 10);
         const modelKey = `${runDate}:${provider.model}`;
-        if (emitted.has(modelKey)) continue;
-        emitted.add(modelKey);
+        if (latestByDateModel.has(modelKey)) continue;
+        latestByDateModel.add(modelKey);
         const validAnswers = provider.answers.filter((answer) => answer.valid);
         if (validAnswers.length < provider.answers.length) {
           this.logger.warn(`${provider.model}: ${validAnswers.length}/${provider.answers.length} benchmark answers were valid for ${runDate}`);
@@ -85,9 +79,8 @@ export class ExportsService {
           const count = validAnswers.filter((answer) => new Set(answer.brandsMentioned.map(normalizeBrandMention)).has(needle)).length;
           rows.push([runDate, provider.model, brand, count, validAnswers.length]);
         }
-        const resultRows = await this.results.find({ runId: run.runId, modelProvider: provider.provider }).select('citations').lean();
-        for (const result of resultRows) {
-          for (const citation of [...new Set((result as any).citations ?? [])]) sourceRows.push([runDate, provider.model, citation]);
+        for (const result of provider.answers) {
+          for (const citation of [...new Set(result.citations ?? [])]) sourceRows.push([runDate, provider.model, citation]);
         }
       }
     }
