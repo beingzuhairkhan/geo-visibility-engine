@@ -119,6 +119,15 @@ function Dashboard() {
     }
   }
 
+  async function signOut() {
+    setError('');
+    try {
+      await logout();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Logout failed; your session is still active');
+    }
+  }
+
   return <PageShell
     title="Dashboard"
     subtitle="A current view of public hair-care signals and Pilgrim’s AI answer visibility."
@@ -133,7 +142,7 @@ function Dashboard() {
   >
     <div className="dashboard-user-row">
       <span>{user?.name} · {user?.role?.replaceAll('_', ' ')}</span>
-      <button className="quiet" onClick={() => void logout()}>Sign out</button>
+      <button className="quiet" onClick={() => void signOut()}>Sign out</button>
     </div>
     {message && <p className="status-message" role="status">{message}</p>}
     {error && <ErrorState message={error} onRetry={() => void load()} />}

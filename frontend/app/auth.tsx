@@ -89,9 +89,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const data = await response.json(); if (!response.ok) throw new Error(data.message ?? 'Registration failed'); accept(data);
     },
     async logout() {
-      try { await fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'include', headers: { 'x-csrf-token': csrfToken } }); } finally {
-        setUser(null); setToken(null); setCsrfToken(''); localStorage.removeItem(SESSION_KEY);
+      let csrf = csrfToken;
+      if (!csrf) {
+        const csrfResponse = await fetch(`${API}/auth/csrf`, { credentials: 'include' });
+        const csrfData = csrfResponse.ok ? await csrfResponse.json() : null;
+        if (!csrfData?.csrfToken) throw new Error('Could not prepare secure logout; your session is still active');
+        csrf = csrfData.csrfToken;
+        setCsrfToken(csrf);
       }
+      const response = await fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'include', headers: { 'x-csrf-token': csrf } });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.message ?? 'Logout failed; your session is still active');
+      }
+      setUser(null); setToken(null); setCsrfToken(''); localStorage.removeItem(SESSION_KEY);
     },
   }), [user, token, csrfToken, ready, accept]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
