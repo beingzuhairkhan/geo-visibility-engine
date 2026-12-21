@@ -193,21 +193,25 @@ export function MarkdownPreview({ markdown }: { markdown: string }) {
     const nextLine = lines[index + 1];
     const headers = line.includes('|') ? cells(line) : [];
     const separators = nextLine?.includes('|') ? cells(nextLine) : [];
-    const isTable = headers.length > 0 && headers.length === separators.length
-      && separators.every((cell) => /^:?-{3,}:?$/.test(cell));
-    if (isTable) {
+    const isSeparator = (values: string[]) => values.length > 0 && values.every((cell) => /^:?-{3,}:?$/.test(cell));
+    const hasHeader = headers.length > 0 && headers.length === separators.length && isSeparator(separators);
+    const isHeaderlessTable = line.includes('|') && isSeparator(headers);
+    if (hasHeader || isHeaderlessTable) {
+      const tableStart = index;
+      const columnHeaders = hasHeader ? headers : [];
       const rows: string[][] = [];
-      index += 2;
-      while (index < lines.length && lines[index].includes('|') && lines[index].trim()) {
-        rows.push(cells(lines[index]));
-        index++;
+      let rowIndex = index + (hasHeader ? 2 : 1);
+      while (rowIndex < lines.length && lines[rowIndex].includes('|') && lines[rowIndex].trim()) {
+        rows.push(cells(lines[rowIndex]));
+        rowIndex++;
       }
-      index--;
-      content.push(<div className="table-wrap" key={`table-${index}`}>
-        <table><thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{inlineMarkdown(cell)}</th>)}</tr></thead>
-          <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{inlineMarkdown(row[cellIndex] ?? '')}</td>)}</tr>)}</tbody>
+      const columnCount = columnHeaders.length || Math.max(0, ...rows.map((row) => row.length));
+      content.push(<div className="table-wrap" key={`table-${tableStart}`}>
+        <table>{hasHeader && <thead><tr>{columnHeaders.map((cell, cellIndex) => <th key={cellIndex}>{inlineMarkdown(cell)}</th>)}</tr></thead>}
+          <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{Array.from({ length: columnCount }, (_, cellIndex) => <td key={cellIndex}>{inlineMarkdown(row[cellIndex] ?? '')}</td>)}</tr>)}</tbody>
         </table>
       </div>);
+      index = rowIndex - 1;
       continue;
     }
     if (!line.trim()) content.push(<div className="markdown-gap" key={index} />);
