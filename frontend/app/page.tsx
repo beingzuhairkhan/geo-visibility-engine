@@ -77,8 +77,6 @@ function Dashboard() {
   const latestRun = visibilityRuns.find((run) => run.status === 'COMPLETED' || run.status === 'PARTIAL') ?? visibilityRuns[0];
   const latestRunResults = latestRun ? results.filter((result) => result.runId === latestRun.runId) : [];
   const latestAnswers = latestRunResults.filter((result) => result.valid);
-  const pilgrimMentions = latestAnswers.filter((answer) => brandMentioned(answer.brandsMentioned, 'Pilgrim')).length;
-  const pilgrimShare = latestAnswers.length ? pilgrimMentions / latestAnswers.length * 100 : 0;
   const voice = useMemo(() => COMPETITORS.map((brand) => ({
     brand,
     mentions: latestAnswers.filter((answer) => brandMentioned(answer.brandsMentioned, brand)).length,
@@ -134,7 +132,6 @@ function Dashboard() {
       <span>{user?.name} · {user?.role?.replaceAll('_', ' ')}</span>
       <button className="quiet" onClick={() => void logout()}>Sign out</button>
     </div>
-    <p className="pilgrim-summary">Pilgrim mentioned in {pilgrimMentions} out of {latestAnswers.length} valid answers, Share = {pilgrimShare.toFixed(1)}%.</p>
     {message && <p className="status-message" role="status">{message}</p>}
     {error && <ErrorState message={error} onRetry={() => void load()} />}
     <StatCards stats={[

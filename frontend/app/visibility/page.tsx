@@ -51,8 +51,6 @@ function Visibility() {
   const latestRun = runs.find((run) => run.status === 'COMPLETED' || run.status === 'PARTIAL') ?? runs[0];
   const latestResults = useMemo(() => latestRun ? results.filter((result) => result.runId === latestRun.runId) : [], [latestRun, results]);
   const validResults = latestResults.filter((result) => result.valid);
-  const pilgrimMentions = validResults.filter((answer) => brandMentioned(answer.brandsMentioned, 'Pilgrim')).length;
-  const pilgrimShare = validResults.length ? pilgrimMentions / validResults.length * 100 : 0;
   const losingResults = validResults.filter((answer) => !brandMentioned(answer.brandsMentioned, 'Pilgrim')
     && COMPETITORS.some((brand) => brandMentioned(answer.brandsMentioned, brand)));
   const models = new Map<string, { provider: string; model: string; answers: Result[] }>();
@@ -127,8 +125,6 @@ function Visibility() {
     actionBusy={busy}
     onAction={() => void runBenchmark()}
   >
-    <p className="pilgrim-summary">Pilgrim mentioned in {pilgrimMentions} out of {validResults.length} valid answers, Share = {pilgrimShare.toFixed(1)}%.</p>
-    <div className="pilgrim-focus"><div><small>PRIMARY BRAND</small><strong>Pilgrim</strong><span>Measured across the latest valid answers</span></div><b>{pilgrimShare.toFixed(1)}%</b></div>
     {message && <p className="status-message" role="status">{message}</p>}
     {error && <ErrorState message={error} onRetry={() => void load()} />}
     <StatCards stats={[

@@ -185,18 +185,41 @@ function inlineMarkdown(text: string) {
 }
 
 export function MarkdownPreview({ markdown }: { markdown: string }) {
-  return <div className="markdown-preview">
-    {markdown.split(/\r?\n/).map((line, index) => {
-      if (!line.trim()) return <div className="markdown-gap" key={index} />;
-      if (/^(?:-{3,}|_{3,}|\*{3,})$/.test(line.trim())) return <hr key={index} />;
-      if (line.startsWith('### ')) return <h4 key={index}>{inlineMarkdown(line.slice(4))}</h4>;
-      if (line.startsWith('## ')) return <h3 key={index}>{inlineMarkdown(line.slice(3))}</h3>;
-      if (line.startsWith('# ')) return <h2 key={index}>{inlineMarkdown(line.slice(2))}</h2>;
-      if (line.startsWith('> ')) return <blockquote key={index}>{inlineMarkdown(line.slice(2))}</blockquote>;
-      if (/^[-*]\s+/.test(line)) return <p className="markdown-list-item" key={index}>• {inlineMarkdown(line.replace(/^[-*]\s+/, ''))}</p>;
-      return <p key={index}>{inlineMarkdown(line)}</p>;
-    })}
-  </div>;
+  const lines = markdown.split(/\r?\n/);
+  const content: ReactNode[] = [];
+  const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const nextLine = lines[index + 1];
+    const headers = line.includes('|') ? cells(line) : [];
+    const separators = nextLine?.includes('|') ? cells(nextLine) : [];
+    const isTable = headers.length > 0 && headers.length === separators.length
+      && separators.every((cell) => /^:?-{3,}:?$/.test(cell));
+    if (isTable) {
+      const rows: string[][] = [];
+      index += 2;
+      while (index < lines.length && lines[index].includes('|') && lines[index].trim()) {
+        rows.push(cells(lines[index]));
+        index++;
+      }
+      index--;
+      content.push(<div className="table-wrap" key={`table-${index}`}>
+        <table><thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{inlineMarkdown(cell)}</th>)}</tr></thead>
+          <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{inlineMarkdown(row[cellIndex] ?? '')}</td>)}</tr>)}</tbody>
+        </table>
+      </div>);
+      continue;
+    }
+    if (!line.trim()) content.push(<div className="markdown-gap" key={index} />);
+    else if (/^(?:-{3,}|_{3,}|\*{3,})$/.test(line.trim())) content.push(<hr key={index} />);
+    else if (line.startsWith('### ')) content.push(<h4 key={index}>{inlineMarkdown(line.slice(4))}</h4>);
+    else if (line.startsWith('## ')) content.push(<h3 key={index}>{inlineMarkdown(line.slice(3))}</h3>);
+    else if (line.startsWith('# ')) content.push(<h2 key={index}>{inlineMarkdown(line.slice(2))}</h2>);
+    else if (line.startsWith('> ')) content.push(<blockquote key={index}>{inlineMarkdown(line.slice(2))}</blockquote>);
+    else if (/^[-*]\s+/.test(line)) content.push(<p className="markdown-list-item" key={index}>• {inlineMarkdown(line.replace(/^[-*]\s+/, ''))}</p>);
+    else content.push(<p key={index}>{inlineMarkdown(line)}</p>);
+  }
+  return <div className="markdown-preview">{content}</div>;
 }
 
 function fieldMatches(expression: string, value: number, max: number) {
