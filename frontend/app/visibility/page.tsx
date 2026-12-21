@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { apiRequest, EmptyState, ErrorState, formatDate, LoadingState, PageShell, Panel, SourceLink, StatCards, StatusBadge } from '../components/ui';
+import { apiRequest, brandMentioned, EmptyState, ErrorState, formatDate, LoadingState, PageShell, Panel, SourceLink, StatCards, StatusBadge } from '../components/ui';
 import { Protected, useAuth } from '../auth';
 
 type Run = { runId: string; runDate: string; status: string; modelProvider?: string; model?: string; totalQuestions?: number };
@@ -16,7 +16,8 @@ type Result = {
   citations?: string[];
 };
 type VoiceRow = { model: string; provider: string; brand: string; mentions: number; total: number; share: number };
-const BRANDS = ['Pilgrim', 'Minimalist', 'Mamaearth', 'The Derma Co', 'Plum', 'WOW Skin Science'];
+const BRANDS = ['Pilgrim', 'Mamaearth', 'WOW Skin Science', 'Minimalist', 'Plum', 'The Derma Co'];
+const COMPETITORS = BRANDS.slice(1);
 
 function Visibility() {
   const { token } = useAuth();
@@ -50,6 +51,10 @@ function Visibility() {
   const latestRun = runs[0];
   const latestResults = useMemo(() => latestRun ? results.filter((result) => result.runId === latestRun.runId) : [], [latestRun, results]);
   const validResults = latestResults.filter((result) => result.valid);
+  const pilgrimMentions = validResults.filter((answer) => brandMentioned(answer.brandsMentioned, 'Pilgrim')).length;
+  const pilgrimShare = validResults.length ? pilgrimMentions / validResults.length * 100 : 0;
+  const losingResults = validResults.filter((answer) => !brandMentioned(answer.brandsMentioned, 'Pilgrim')
+    && COMPETITORS.some((brand) => brandMentioned(answer.brandsMentioned, brand)));
   const models = new Map<string, { provider: string; model: string; answers: Result[] }>();
   for (const result of latestResults) {
     const key = `${result.modelProvider}:${result.model}`;
@@ -60,7 +65,7 @@ function Visibility() {
   const tableRows: VoiceRow[] = [...models.values()].flatMap((entry) => {
     const answers = entry.answers.filter((answer) => answer.valid);
     return BRANDS.map((brand) => {
-      const mentions = answers.filter((answer) => (answer.brandsMentioned ?? []).some((name) => name.toLowerCase() === brand.toLowerCase())).length;
+      const mentions = answers.filter((answer) => brandMentioned(answer.brandsMentioned, brand)).length;
       return {
         model: entry.model,
         provider: entry.provider,
@@ -72,14 +77,14 @@ function Visibility() {
     });
   });
   const filteredRows = tableRows.filter((row) => `${row.provider} ${row.model} ${row.brand}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const chartData = BRANDS.map((brand) => {
+  const chartData = COMPETITORS.map((brand) => {
     const answersForProvider = (provider: string) => validResults.filter((answer) => answer.modelProvider === provider);
     const groq = answersForProvider('groq');
     const sarvam = answersForProvider('sarvam');
     return {
       brand,
-      Groq: groq.length ? groq.filter((answer) => (answer.brandsMentioned ?? []).some((name) => name.toLowerCase() === brand.toLowerCase())).length / groq.length * 100 : 0,
-      Sarvam: sarvam.length ? sarvam.filter((answer) => (answer.brandsMentioned ?? []).some((name) => name.toLowerCase() === brand.toLowerCase())).length / sarvam.length * 100 : 0,
+      Groq: groq.length ? groq.filter((answer) => brandMentioned(answer.brandsMentioned, brand)).length / groq.length * 100 : 0,
+      Sarvam: sarvam.length ? sarvam.filter((answer) => brandMentioned(answer.brandsMentioned, brand)).length / sarvam.length * 100 : 0,
     };
   });
   const providersPresent = new Set(validResults.map((result) => result.modelProvider.toLowerCase()));
@@ -122,6 +127,8 @@ function Visibility() {
     actionBusy={busy}
     onAction={() => void runBenchmark()}
   >
+    <p className="pilgrim-summary">Pilgrim mentioned in {pilgrimMentions} out of {validResults.length} valid answers, Share = {pilgrimShare.toFixed(1)}%.</p>
+    <div className="pilgrim-focus"><div><small>PRIMARY BRAND</small><strong>Pilgrim</strong><span>Measured across the latest valid answers</span></div><b>{pilgrimShare.toFixed(1)}%</b></div>
     {message && <p className="status-message" role="status">{message}</p>}
     {error && <ErrorState message={error} onRetry={() => void load()} />}
     <StatCards stats={[
@@ -153,11 +160,23 @@ function Visibility() {
           </div> : <EmptyState title="No cited URLs" detail="Citations appear here when the measured answers include source links." />}
       </Panel>
     </div>
+    <Panel title="Why Pilgrim is losing?" detail="Questions where a competitor appeared in a valid answer and Pilgrim did not.">
+      {loading && !latestRun ? <LoadingState label="Checking competitor mentions…" />
+        : losingResults.length ? <div className="pilgrim-loss-list">{losingResults.map((answer) => {
+          const namedCompetitors = COMPETITORS.filter((brand) => brandMentioned(answer.brandsMentioned, brand));
+          return <article className="pilgrim-loss-item" key={`${answer.modelProvider}:${answer.model}:${answer.question}`}>
+            <strong>{answer.question}</strong>
+            <span>{answer.modelProvider}:{answer.model} · Competitors: {namedCompetitors.join(', ')}</span>
+            <div className="source-list">{(answer.citations ?? []).map((url) => <SourceLink key={url} url={url} label="Open cited source" />)}</div>
+          </article>;
+        })}</div>
+          : <EmptyState title="No competitor-only answers" detail="No valid latest-run answers mention a tracked competitor without also mentioning Pilgrim." />}
+    </Panel>
     <Panel title="Model and brand results" detail="Each model-brand pair appears once for the latest run. Share uses valid answers for that model.">
       {loading && !latestResults.length ? <LoadingState label="Loading model results…" />
         : filteredRows.length ? <div className="table-wrap"><table><thead><tr>
           <th>Model</th><th>Brand</th><th>Answers mentioning</th><th>Valid answers</th><th>Share</th>
-        </tr></thead><tbody>{filteredRows.map((row) => <tr key={`${row.provider}:${row.model}:${row.brand}`}>
+        </tr>        </thead><tbody>{filteredRows.map((row) => <tr className={row.brand === 'Pilgrim' ? 'pilgrim-row' : undefined} key={`${row.provider}:${row.model}:${row.brand}`}>
           <td>{row.provider}:{row.model}</td><td>{row.brand}</td><td>{row.mentions}</td><td>{row.total}</td><td>{row.share.toFixed(1)}%</td>
         </tr>)}</tbody></table></div>
           : <EmptyState title="No model rows match" detail={latestResults.length ? 'Try a different search.' : 'No benchmark results are available for the latest run.'} />}

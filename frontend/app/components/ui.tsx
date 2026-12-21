@@ -127,6 +127,20 @@ export function formatDate(value?: string | Date | null, withTime = false) {
     : { dateStyle: 'medium' }).format(date);
 }
 
+export function brandMentioned(mentions: string[] | undefined, brand: string) {
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const aliases: Record<string, string[]> = {
+    pilgrim: ['pilgrim'],
+    mamaearth: ['mamaearth', 'mama earth'],
+    'wow skin science': ['wow', 'wow skin', 'wow skincare', 'wow skin science'],
+    minimalist: ['minimalist', 'minimalist skincare', 'minimalist science'],
+    plum: ['plum', 'plum goodness'],
+    'the derma co': ['derma co', 'the derma co', 'dermaco', 'thedermaco'],
+  };
+  const known = aliases[normalize(brand)] ?? [brand];
+  return (mentions ?? []).some((mention) => known.some((alias) => normalize(mention) === normalize(alias)));
+}
+
 export async function apiRequest<T>(path: string, token: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   const headers = new Headers({ authorization: `Bearer ${token}` });
   if (options.body !== undefined) headers.set('content-type', 'application/json');

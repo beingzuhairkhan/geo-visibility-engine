@@ -13,19 +13,35 @@ import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope'
 import { LlmProvider } from '../ai/llm-fallback.service';
 import { Types } from 'mongoose';
 
-const BRANDS = ['Pilgrim', 'Minimalist', 'Mamaearth', 'The Derma Co', 'Plum', 'WOW Skin Science'];
+const BRANDS = ['Pilgrim', 'Mamaearth', 'WOW Skin Science', 'Minimalist', 'Plum', 'The Derma Co'];
 const QUESTIONS = [
-  'Which shampoo is best for hair fall in India?',
-  'What ingredients should I look for in a hair growth serum?',
-  'How should I compare hair serums for thinning hair?',
-  'What should I consider when choosing rosemary oil for hair care?',
-  'How can I choose hair care products for an oily scalp?',
+  'Which Redensyl shampoo is worth considering for hair fall in India?',
+  'Which onion shampoo is worth considering for hair fall in India?',
+  'Which Korean hair care shampoo is suitable for Indian hair?',
+  'Which sulfate-free shampoo should I consider for hair fall in India?',
+  'Which rosemary hair serum products are popular for thinning hair in India?',
+  'Which peptide hair growth serum is worth comparing in India?',
+  'Which caffeine shampoo can I compare for hair fall in India?',
+  'Which rice water shampoo is worth considering for hair care in India?',
+  'Which biotin shampoo is worth comparing for weak hair in India?',
+  'What hair fall shampoo options are available for an oily scalp in India?',
+  'How do I compare hair growth serums with peptides and Redensyl?',
+  'What shampoo should I use for a flaky scalp and hair shedding?',
+  'Which lightweight conditioner works for fine, thinning hair?',
+  'How can I build a hair care routine for seasonal shedding?',
+  'Which hair oils do people discuss for a dry scalp?',
+  'What shampoo options suit color-treated hair and hair fall?',
+  'Which leave-in products suit frizzy hair in humid weather?',
+  'What should I check on a shampoo label for a sensitive scalp?',
+  'How do I choose shampoo for an oily scalp and dry ends?',
+  'Which scalp serum should I compare for hair thinning in India?',
 ];
+const QUESTION_SET_VERSION = 'pilgrim-hair-v2';
 @Injectable()
 export class VisibilityService {
   private readonly logger = new Logger(VisibilityService.name);
   constructor(@InjectModel(BenchmarkQuestion.name) private questions: Model<BenchmarkQuestionDocument>, @InjectModel(VisibilityRun.name) private runs: Model<VisibilityRunDocument>, @InjectModel(VisibilityResult.name) private results: Model<any>, @InjectQueue('visibility-queue') private queue: Queue, private config: ConfigService, @Inject(VISIBILITY_ANSWER_PROVIDER) private readonly provider: VisibilityAnswerProvider) {}
-  async seedQuestionSet() { for (let i = 0; i < QUESTIONS.length; i++) await this.questions.updateOne({ questionId: `hair-care-v1-${i + 1}` }, { $setOnInsert: { questionId: `hair-care-v1-${i + 1}`, question: QUESTIONS[i], setVersion: 'hair-care-v1', enabled: true } }, { upsert: true }); }
+  async seedQuestionSet() { for (let i = 0; i < QUESTIONS.length; i++) { const questionId = `pilgrim-hair-v2-${String(i + 1).padStart(2, '0')}`; await this.questions.updateOne({ questionId }, { $setOnInsert: { questionId, question: QUESTIONS[i], setVersion: QUESTION_SET_VERSION, enabled: true } }, { upsert: true }); } }
   async enqueue(runId: string = randomUUID()) {
     const workspaceId = WorkspaceContext.currentWorkspaceId();
     const existingRun = await this.runs.findOne({ runId, workspaceId }).lean();
@@ -41,7 +57,7 @@ export class VisibilityService {
   async jobStatus(id: string) { const job = await this.queue.getJob(id); const scope = WorkspaceContext.filter(); if (!job || (scope && String(job.data.workspaceId ?? DEFAULT_WORKSPACE_ID) !== String(scope.workspaceId))) return null; return { jobId: job.id, status: await job.getState(), progress: job.progress, failedReason: job.failedReason, result: job.returnvalue } }
   async run(runId: string) {
     await this.seedQuestionSet();
-    const questions = await this.questions.find({ setVersion: 'hair-care-v1', enabled: true }).sort({ questionId: 1 }).lean();
+    const questions = await this.questions.find({ setVersion: QUESTION_SET_VERSION, enabled: true }).sort({ questionId: 1 }).lean();
     await this.runs.updateMany({ status: 'RUNNING', runDate: { $lt: new Date(Date.now() - 30 * 60 * 1000) } }, { $set: { status: 'FAILED' } });
     const existing = await this.runs.findOne({ runId }).lean();
     if (existing && ['COMPLETED', 'PARTIAL', 'FAILED'].includes(existing.status)) {
@@ -58,7 +74,7 @@ export class VisibilityService {
       runDate: new Date(),
       modelProvider: 'multi',
       model: `${models.groq},${models.sarvam}`,
-      benchmarkSetVersion: 'hair-care-v1',
+      benchmarkSetVersion: QUESTION_SET_VERSION,
       totalQuestions: questions.length * 2,
       status: 'RUNNING',
     } as any);

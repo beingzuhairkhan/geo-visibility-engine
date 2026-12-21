@@ -1,9 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Protected, useAuth } from './auth';
-import { apiRequest, EmptyState, ErrorState, formatDate, LoadingState, PageShell, Panel, SourceLink, StatCards, StatusBadge } from './components/ui';
+import { apiRequest, brandMentioned, EmptyState, ErrorState, formatDate, LoadingState, PageShell, Panel, SourceLink, StatCards, StatusBadge } from './components/ui';
 
 type Overview = { signals?: number; newSignalsThisWeek?: number; questionGroups?: number; openContentDrafts?: number };
 type Group = { groupId: string; canonicalQuestion: string; mentions: number; priorityScore?: number; latestDate?: string; exampleUrls?: string[] };
@@ -12,8 +11,7 @@ type Result = { runId: string; modelProvider: string; model: string; valid: bool
 type Draft = { _id: string; status: string };
 type Opportunity = { groupId: string };
 
-const BRANDS = ['Pilgrim', 'Minimalist', 'Mamaearth', 'The Derma Co', 'Plum', 'WOW Skin Science'];
-const BRAND_COLORS = ['#287452', '#6f8b78', '#99a998', '#a8b1a7', '#bd9470', '#7b8fa1'];
+const COMPETITORS = ['Mamaearth', 'WOW Skin Science', 'Minimalist', 'Plum', 'The Derma Co'];
 
 function Dashboard() {
   const { token, user, logout } = useAuth();
@@ -62,10 +60,12 @@ function Dashboard() {
 
   const latestRun = visibilityRuns[0];
   const latestAnswers = latestRun ? results.filter((result) => result.runId === latestRun.runId && result.valid) : [];
-  const voice = useMemo(() => BRANDS.map((brand, index) => ({
+  const pilgrimMentions = latestAnswers.filter((answer) => brandMentioned(answer.brandsMentioned, 'Pilgrim')).length;
+  const pilgrimShare = latestAnswers.length ? pilgrimMentions / latestAnswers.length * 100 : 0;
+  const voice = useMemo(() => COMPETITORS.map((brand) => ({
     brand,
-    mentions: latestAnswers.filter((answer) => (answer.brandsMentioned ?? []).some((name) => name.toLowerCase() === brand.toLowerCase())).length,
-    fill: BRAND_COLORS[index],
+    mentions: latestAnswers.filter((answer) => brandMentioned(answer.brandsMentioned, brand)).length,
+    share: latestAnswers.length ? latestAnswers.filter((answer) => brandMentioned(answer.brandsMentioned, brand)).length / latestAnswers.length * 100 : 0,
   })), [latestAnswers]);
   const filteredGroups = groups.filter((group) => group.canonicalQuestion.toLowerCase().includes(search.trim().toLowerCase()));
   const latestCollection = collectionRuns[0];
@@ -116,6 +116,7 @@ function Dashboard() {
       <span>{user?.name} · {user?.role?.replaceAll('_', ' ')}</span>
       <button className="quiet" onClick={() => void logout()}>Sign out</button>
     </div>
+    <p className="pilgrim-summary">Pilgrim mentioned in {pilgrimMentions} out of {latestAnswers.length} valid answers, Share = {pilgrimShare.toFixed(1)}%.</p>
     {message && <p className="status-message" role="status">{message}</p>}
     {error && <ErrorState message={error} onRetry={() => void load()} />}
     <StatCards stats={[
@@ -127,18 +128,9 @@ function Dashboard() {
     <div className="page-grid dashboard-grid">
       <Panel title="Share of voice" detail={latestRun ? `Latest run · ${formatDate(latestRun.runDate, true)}` : 'No completed visibility run yet.'}>
         {loading && !visibilityRuns.length ? <LoadingState label="Loading benchmark results…" /> : latestAnswers.length
-          ? <div className="chart-box">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={voice} margin={{ top: 8, right: 6, left: -18, bottom: 4 }}>
-                <CartesianGrid stroke="var(--line)" vertical={false} />
-                <XAxis dataKey="brand" tick={{ fill: 'var(--muted)', fontSize: 10 }} interval={0} angle={-12} textAnchor="end" height={45} />
-                <YAxis allowDecimals={false} tick={{ fill: 'var(--muted)', fontSize: 10 }} />
-                <Tooltip />
-                <Bar dataKey="mentions" name="Answers mentioning brand" radius={[4, 4, 0, 0]}>
-                  {voice.map((entry) => <Cell key={entry.brand} fill={entry.fill} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+          ? <div className="pilgrim-voice">
+            <div className="pilgrim-focus"><div><small>PRIMARY BRAND</small><strong>Pilgrim</strong><span>{pilgrimMentions} of {latestAnswers.length} valid answers</span></div><b>{pilgrimShare.toFixed(1)}%</b></div>
+            <div className="pilgrim-competitors">{voice.map((entry) => <div className="pilgrim-competitor" key={entry.brand}><span>{entry.brand}</span><strong>{entry.mentions}</strong><small>{entry.share.toFixed(1)}%</small></div>)}</div>
           </div>
           : <EmptyState title="No valid answers to chart" detail="Run a visibility benchmark to populate brand mentions." />}
       </Panel>
