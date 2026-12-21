@@ -7,7 +7,7 @@ import { apiRequest, brandMentioned, EmptyState, ErrorState, formatDate, Loading
 
 type Overview = { signals?: number; newSignalsThisWeek?: number; questionGroups?: number; openContentDrafts?: number };
 type Group = { groupId: string; canonicalQuestion: string; mentions: number; priorityScore?: number; latestDate?: string; exampleUrls?: string[] };
-type Run = { runId: string; status: string; startedAt?: string; runDate?: string; newRecords?: number; duplicateRecords?: number; totalQuestions?: number };
+type Run = { runId: string; status: string; benchmarkSetVersion?: string; startedAt?: string; runDate?: string; newRecords?: number; duplicateRecords?: number; totalQuestions?: number };
 type Result = { runId: string; modelProvider: string; model: string; valid: boolean; brandsMentioned?: string[] };
 type Draft = { _id: string; status: string };
 type Opportunity = { groupId: string };
@@ -18,8 +18,10 @@ function Dashboard() {
   const { token, user, logout } = useAuth();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
+  const [questionGroupCount, setQuestionGroupCount] = useState<number | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [draftCount, setDraftCount] = useState<number | null>(null);
   const [collectionRuns, setCollectionRuns] = useState<Run[]>([]);
   const [visibilityRuns, setVisibilityRuns] = useState<Run[]>([]);
   const [results, setResults] = useState<Result[]>([]);
@@ -34,22 +36,35 @@ function Dashboard() {
     setLoading(true);
     setError('');
     try {
-      const [overviewData, collectionData, visibilityData, resultData, groupsData, opportunityData, draftData] = await Promise.all([
+      const [overviewResult, collectionResult, visibilityResult, resultResult, groupsResult, opportunityResult, draftsResult] = await Promise.allSettled([
         apiRequest<Overview>('/analytics/overview', token),
         apiRequest<{ items?: Run[] }>('/collection/runs?limit=5', token),
         apiRequest<Run[]>('/visibility/runs', token),
         apiRequest<Result[]>('/visibility/results', token),
-        apiRequest<{ items?: Group[] }>('/questions?limit=30', token),
+        apiRequest<{ items?: Group[]; total?: number }>('/questions?limit=30', token),
         apiRequest<Opportunity[]>('/content/opportunities', token),
         apiRequest<Draft[]>('/content/drafts', token),
       ]);
-      setOverview(overviewData);
-      setCollectionRuns(collectionData.items ?? []);
-      setVisibilityRuns(visibilityData);
-      setResults(resultData);
-      setGroups(groupsData.items ?? []);
-      setOpportunities(opportunityData);
-      setDrafts(draftData);
+      if (overviewResult.status === 'rejected') throw overviewResult.reason;
+      setOverview(overviewResult.value);
+      const unavailable: string[] = [];
+      if (collectionResult.status === 'fulfilled') setCollectionRuns(collectionResult.value.items ?? []);
+      else { setCollectionRuns([]); unavailable.push('collection history'); }
+      if (visibilityResult.status === 'fulfilled') setVisibilityRuns(visibilityResult.value);
+      else { setVisibilityRuns([]); unavailable.push('visibility runs'); }
+      if (resultResult.status === 'fulfilled') setResults(resultResult.value);
+      else { setResults([]); unavailable.push('visibility results'); }
+      if (groupsResult.status === 'fulfilled') {
+        setGroups(groupsResult.value.items ?? []);
+        setQuestionGroupCount(groupsResult.value.total ?? groupsResult.value.items?.length ?? 0);
+      } else { setGroups([]); setQuestionGroupCount(null); unavailable.push('question groups'); }
+      if (opportunityResult.status === 'fulfilled') setOpportunities(opportunityResult.value);
+      else { setOpportunities([]); unavailable.push('opportunities'); }
+      if (draftsResult.status === 'fulfilled') {
+        setDrafts(draftsResult.value);
+        setDraftCount(draftsResult.value.length);
+      } else { setDrafts([]); setDraftCount(null); unavailable.push('drafts'); }
+      if (unavailable.length) setError(`Overview counts loaded; some detail panels are unavailable: ${unavailable.join(', ')}.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Dashboard data could not be loaded');
     } finally {
@@ -123,10 +138,10 @@ function Dashboard() {
     {message && <p className="status-message" role="status">{message}</p>}
     {error && <ErrorState message={error} onRetry={() => void load()} />}
     <StatCards stats={[
-      { label: 'Signals', value: overview?.signals ?? '—', detail: 'Unique source discussions' },
-      { label: 'Question groups', value: overview?.questionGroups ?? '—', detail: 'Validated hair-care questions' },
+      { label: 'Signals', value: overview?.signals ?? '—', detail: 'Completed unique source discussions' },
+      { label: 'Question groups', value: questionGroupCount ?? overview?.questionGroups ?? '—', detail: 'Validated, distinct hair-care questions' },
       { label: 'Opportunities', value: loading ? '—' : opportunities.length, detail: 'Source-backed content ideas' },
-      { label: 'Drafts', value: loading ? '—' : drafts.length || overview?.openContentDrafts || 0, detail: 'Saved content drafts' },
+      { label: 'Drafts', value: loading ? '—' : draftCount ?? overview?.openContentDrafts ?? 0, detail: 'Saved content drafts' },
     ]} />
     <div className="page-grid dashboard-grid">
       <Panel title="Share of voice" detail={latestRun ? `Latest run · ${formatDate(latestRun.runDate, true)}` : 'No completed visibility run yet.'}>
