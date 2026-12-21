@@ -1,38 +1,167 @@
 'use client';
 
-import { AppSidebar } from './sidebar';
-
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Protected, useAuth } from './auth';
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
-type Run = { runId: string; status: string; startedAt: string; newRecords: number; duplicateRecords: number };
-type Overview = { signals: number; newSignalsThisWeek: number; questionGroups: number; openContentDrafts: number };
+import { apiRequest, EmptyState, ErrorState, formatDate, LoadingState, PageShell, Panel, SourceLink, StatCards, StatusBadge } from './components/ui';
+
+type Overview = { signals?: number; newSignalsThisWeek?: number; questionGroups?: number; openContentDrafts?: number };
+type Group = { groupId: string; canonicalQuestion: string; mentions: number; priorityScore?: number; latestDate?: string; exampleUrls?: string[] };
+type Run = { runId: string; status: string; startedAt?: string; runDate?: string; newRecords?: number; duplicateRecords?: number; totalQuestions?: number };
+type Result = { runId: string; modelProvider: string; model: string; valid: boolean; brandsMentioned?: string[] };
+type Draft = { _id: string; status: string };
+type Opportunity = { groupId: string };
+
+const BRANDS = ['Pilgrim', 'Minimalist', 'Mamaearth', 'The Derma Co', 'Plum', 'WOW Skin Science'];
+const BRAND_COLORS = ['#287452', '#6f8b78', '#99a998', '#a8b1a7', '#bd9470', '#7b8fa1'];
+
 function Dashboard() {
-  const { user, token, logout } = useAuth();
-  const [overview, setOverview] = useState<Overview | null>(null); const [runs, setRuns] = useState<Run[]>([]);
-  const [query, setQuery] = useState('hair fall shampoo India'); const [busy, setBusy] = useState(false); const [message, setMessage] = useState('');
-  const [loadingError, setLoadingError] = useState('');
-  const headers = { authorization: `Bearer ${token}` };
+  const { token, user, logout } = useAuth();
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [collectionRuns, setCollectionRuns] = useState<Run[]>([]);
+  const [visibilityRuns, setVisibilityRuns] = useState<Run[]>([]);
+  const [results, setResults] = useState<Result[]>([]);
+  const [search, setSearch] = useState('hair fall shampoo India');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
   const load = useCallback(async () => {
     if (!token) return;
-    setLoadingError('');
+    setLoading(true);
+    setError('');
     try {
-      const [summary, history] = await Promise.all([fetch(`${API}/analytics/overview`, { headers, credentials: 'include' }), fetch(`${API}/collection/runs?limit=5`, { headers, credentials: 'include' })]);
-      if (!summary.ok || !history.ok) throw new Error('Dashboard data could not be loaded');
-      const [summaryBody, historyBody] = await Promise.all([summary.json(), history.json()]);
-      setOverview(summaryBody); setRuns(historyBody.items ?? []);
-    } catch (error) { setLoadingError(error instanceof Error ? error.message : 'Dashboard data could not be loaded'); }
+      const [overviewData, collectionData, visibilityData, resultData, groupsData, opportunityData, draftData] = await Promise.all([
+        apiRequest<Overview>('/analytics/overview', token),
+        apiRequest<{ items?: Run[] }>('/collection/runs?limit=5', token),
+        apiRequest<Run[]>('/visibility/runs', token),
+        apiRequest<Result[]>('/visibility/results', token),
+        apiRequest<{ items?: Group[] }>('/questions?limit=30', token),
+        apiRequest<Opportunity[]>('/content/opportunities', token),
+        apiRequest<Draft[]>('/content/drafts', token),
+      ]);
+      setOverview(overviewData);
+      setCollectionRuns(collectionData.items ?? []);
+      setVisibilityRuns(visibilityData);
+      setResults(resultData);
+      setGroups(groupsData.items ?? []);
+      setOpportunities(opportunityData);
+      setDrafts(draftData);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Dashboard data could not be loaded');
+    } finally {
+      setLoading(false);
+    }
   }, [token]);
+
   useEffect(() => { void load(); }, [load]);
-  async function collect(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setMessage('');
+
+  const latestRun = visibilityRuns[0];
+  const latestAnswers = latestRun ? results.filter((result) => result.runId === latestRun.runId && result.valid) : [];
+  const voice = useMemo(() => BRANDS.map((brand, index) => ({
+    brand,
+    mentions: latestAnswers.filter((answer) => (answer.brandsMentioned ?? []).some((name) => name.toLowerCase() === brand.toLowerCase())).length,
+    fill: BRAND_COLORS[index],
+  })), [latestAnswers]);
+  const filteredGroups = groups.filter((group) => group.canonicalQuestion.toLowerCase().includes(search.trim().toLowerCase()));
+  const latestCollection = collectionRuns[0];
+
+  async function runCollection() {
+    if (!token || !search.trim()) return;
+    setBusy(true);
+    setError('');
+    setMessage('Submitting source collection…');
     try {
-      const response = await fetch(`${API}/collection/run`, { method: 'POST', credentials: 'include', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ queries: query.split('\n').map((q) => q.trim()).filter(Boolean) }) });
-      const data = await response.json(); if (!response.ok) throw new Error(data.message ?? 'Collection could not be queued'); setMessage(`Collection queued · ${data.runId}`);
-      for (let i = 0; i < 30; i++) { await new Promise((resolve) => setTimeout(resolve, 2000)); const state = await fetch(`${API}/collection/jobs/${data.jobId}`, { headers, credentials: 'include' }); if (!state.ok) break; const job = await state.json(); if (job.status === 'completed' || job.status === 'failed') { setMessage(job.status === 'completed' ? 'Collection completed.' : `Collection failed: ${job.failedReason ?? 'provider error'}`); await load(); break; } }
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Collection request failed'); } finally { setBusy(false); }
+      const query = search.trim().startsWith('site:') ? search.trim() : `site:reddit.com ${search.trim()}`;
+      const job = await apiRequest<{ jobId: string; runId: string }>('/collection/run', token, {
+        method: 'POST',
+        body: { queries: [query], sources: ['serper', 'serpapi'] },
+      });
+      setMessage(`Collection queued · ${job.runId}`);
+      for (let attempt = 0; attempt < 45; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const state = await apiRequest<{ status: string; failedReason?: string }>(`/collection/jobs/${encodeURIComponent(job.jobId)}`, token);
+        if (state.status === 'completed') {
+          setMessage('Collection completed.');
+          await load();
+          return;
+        }
+        if (state.status === 'failed') throw new Error(state.failedReason ?? 'Collection failed');
+      }
+      setMessage('Collection is still running. Refresh to see the latest status.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Collection could not be started');
+    } finally {
+      setBusy(false);
+    }
   }
-  const cards: Array<[string, string, string]> = [['Unique signals', overview ? overview.signals.toLocaleString() : '—', 'Persisted source results'], ['New this week', overview ? String(overview.newSignalsThisWeek) : '—', 'First seen in the last 7 days'], ['Question groups', overview ? String(overview.questionGroups) : '—', 'AI extracted question groups'], ['Open content drafts', overview ? String(overview.openContentDrafts) : '—', 'Draft and review status']];
-  return <main className="shell"><AppSidebar /><section className="main"><header><div><p className="eyebrow">GEO / AEO MONITOR</p><h1>Overview</h1></div><div className="profile"><span>{user?.name} · {user?.role}</span><button className="quiet" onClick={() => void logout()}>Sign out</button></div></header>{loadingError && <p role="alert">{loadingError}<button onClick={() => void load()}>Retry</button></p>}{!overview && !loadingError && <p role="status">Loading dashboard…</p>}<div className="cards">{cards.map(([label, value, detail]) => <article key={label}><label>{label}</label><strong>{value}</strong><small>{detail}</small></article>)}</div><div className="panels"><article id="collection"><h2>Collect indexed search results</h2><p>Serper uses Google indexed search. Provide one query per line; source URLs are retained.</p><form className="collect-form" onSubmit={collect}><textarea aria-label="Search queries" value={query} onChange={(event) => setQuery(event.target.value)} rows={3} maxLength={4000} /><button disabled={busy || !query.trim()}>{busy ? 'Collecting…' : 'Run collection'}</button></form>{message && <p className="result-message" role="status">{message}</p>}</article><article id="runs"><h2>Recent collection runs</h2>{runs.length ? <div className="run-list">{runs.map((run) => <div className="run-row" key={run.runId}><div><b>{run.status}</b><small>{new Date(run.startedAt).toLocaleString()}</small></div><span>{run.newRecords} new · {run.duplicateRecords} repeated</span></div>)}</div> : !loadingError && overview && <div className="empty">No collection runs yet.</div>}</article></div><footer>Signed in as {user?.email}</footer></section></main>;
+
+  return <PageShell
+    title="Dashboard"
+    subtitle="A current view of public hair-care signals and Pilgrim’s AI answer visibility."
+    eyebrow="GEO / AEO MONITOR"
+    searchValue={search}
+    searchPlaceholder="Search groups or enter a collection query"
+    onSearchChange={setSearch}
+    actionLabel="Run collection"
+    actionBusy={busy}
+    actionDisabled={!search.trim()}
+    onAction={() => void runCollection()}
+  >
+    <div className="dashboard-user-row">
+      <span>{user?.name} · {user?.role?.replaceAll('_', ' ')}</span>
+      <button className="quiet" onClick={() => void logout()}>Sign out</button>
+    </div>
+    {message && <p className="status-message" role="status">{message}</p>}
+    {error && <ErrorState message={error} onRetry={() => void load()} />}
+    <StatCards stats={[
+      { label: 'Signals', value: overview?.signals ?? '—', detail: 'Unique source discussions' },
+      { label: 'Question groups', value: overview?.questionGroups ?? '—', detail: 'Validated hair-care questions' },
+      { label: 'Opportunities', value: loading ? '—' : opportunities.length, detail: 'Source-backed content ideas' },
+      { label: 'Drafts', value: loading ? '—' : drafts.length || overview?.openContentDrafts || 0, detail: 'Saved content drafts' },
+    ]} />
+    <div className="page-grid dashboard-grid">
+      <Panel title="Share of voice" detail={latestRun ? `Latest run · ${formatDate(latestRun.runDate, true)}` : 'No completed visibility run yet.'}>
+        {loading && !visibilityRuns.length ? <LoadingState label="Loading benchmark results…" /> : latestAnswers.length
+          ? <div className="chart-box">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={voice} margin={{ top: 8, right: 6, left: -18, bottom: 4 }}>
+                <CartesianGrid stroke="var(--line)" vertical={false} />
+                <XAxis dataKey="brand" tick={{ fill: 'var(--muted)', fontSize: 10 }} interval={0} angle={-12} textAnchor="end" height={45} />
+                <YAxis allowDecimals={false} tick={{ fill: 'var(--muted)', fontSize: 10 }} />
+                <Tooltip />
+                <Bar dataKey="mentions" name="Answers mentioning brand" radius={[4, 4, 0, 0]}>
+                  {voice.map((entry) => <Cell key={entry.brand} fill={entry.fill} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          : <EmptyState title="No valid answers to chart" detail="Run a visibility benchmark to populate brand mentions." />}
+      </Panel>
+      <Panel title="Latest run status" detail="Most recent visibility benchmark and source collection.">
+        {loading && !visibilityRuns.length && !collectionRuns.length ? <LoadingState /> : <>
+          <div className="run-status-list">
+            <div className="run-status-row"><div><strong>Visibility benchmark</strong><small>{latestRun ? formatDate(latestRun.runDate, true) : 'No run recorded'}</small></div><StatusBadge value={latestRun?.status ?? 'No run'} /></div>
+            <div className="run-status-row"><div><strong>Signal collection</strong><small>{latestCollection ? formatDate(latestCollection.startedAt, true) : 'No run recorded'}</small></div><StatusBadge value={latestCollection?.status ?? 'No run'} /></div>
+          </div>
+          {latestCollection && <p className="run-count-note">{latestCollection.newRecords ?? 0} new signals · {latestCollection.duplicateRecords ?? 0} duplicates</p>}
+        </>}
+      </Panel>
+    </div>
+    <Panel title="Top question groups" detail="Search-filtered groups ranked using current source evidence.">
+      {loading && !groups.length ? <LoadingState label="Loading question groups…" /> : filteredGroups.length
+        ? <div className="table-wrap"><table><thead><tr><th>Question</th><th>Mentions</th><th>Priority</th><th>Latest</th><th>Source</th></tr></thead><tbody>
+          {filteredGroups.slice(0, 8).map((group) => <tr key={group.groupId}>
+            <td className="truncate" title={group.canonicalQuestion}>{group.canonicalQuestion}</td><td>{group.mentions}</td><td>{Number(group.priorityScore ?? 0).toFixed(1)}</td><td>{formatDate(group.latestDate)}</td><td><SourceLink url={group.exampleUrls?.[0]} label="Open source discussion" /></td>
+          </tr>)}
+        </tbody></table></div>
+        : <EmptyState title="No matching question groups" detail="Collect and analyze public discussions to see real questions here." />}
+    </Panel>
+  </PageShell>;
 }
+
 export default function Home() { return <Protected><Dashboard /></Protected>; }

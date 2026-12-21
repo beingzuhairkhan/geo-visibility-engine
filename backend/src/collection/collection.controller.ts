@@ -5,7 +5,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../auth/roles.guard';
 import { UserRole } from '../auth/auth.schemas';
 
-const SOURCES = ['serper', 'google', 'bing', 'youtube', 'amazon', 'google_trends', 'google_news', 'instagram_popular', 'instagram_profile'];
+const SOURCES = ['serper', 'serpapi', 'google', 'bing', 'youtube', 'amazon', 'google_trends', 'google_news', 'instagram_popular', 'instagram_profile'];
 class RunCollectionDto { @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MinLength(4, { each: true }) @MaxLength(500, { each: true }) queries: string[]; @IsOptional() @IsArray() @ArrayMaxSize(8) @IsIn(SOURCES, { each: true }) sources?: string[]; }
 @Controller('collection') @UseGuards(JwtAuthGuard, RolesGuard)
 export class CollectionController {

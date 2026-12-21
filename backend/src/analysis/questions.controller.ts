@@ -7,6 +7,7 @@ import { Roles, RolesGuard } from '../auth/roles.guard';
 import { UserRole } from '../auth/auth.schemas';
 import { QuestionGroup, QuestionGroupDocument, QuestionGroupHistory, QuestionGroupHistoryDocument, QuestionOccurrence, QuestionOccurrenceDocument } from '../questions/question.schema';
 import { createHash } from 'node:crypto';
+import { isValidHairQuestion, normalizedQuestionForGrouping } from '../questions/question-quality';
 class RenameQuestionDto { @IsString() @MinLength(8) @MaxLength(240) canonicalQuestion: string; }
 class MergeQuestionDto { @IsString() targetGroupId: string; }
 class SplitQuestionDto { @IsString() @MinLength(8) @MaxLength(240) canonicalQuestion: string; @IsArray() @ArrayMaxSize(5000) @IsString({ each: true }) signalIds: string[]; }
@@ -17,8 +18,54 @@ export class QuestionsController {
     const safePage = Math.min(100000, Math.max(1, Math.floor(Number(page)) || 1)); const safeLimit = Math.min(100, Math.max(1, Math.floor(Number(limit)) || 25)); const filter: Record<string, unknown> = {};
     if (q?.trim()) filter.canonicalQuestion = { $regex: q.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     if (category) filter.category = category;
-    const [items, total] = await Promise.all([this.groups.find(filter).sort({ priorityScore: -1, latestDate: -1 }).skip((safePage - 1) * safeLimit).limit(safeLimit).lean(), this.groups.countDocuments(filter)]);
-    return { items, total, page: safePage, limit: safeLimit, mentionMethod: 'unique source signals' };
+    const candidates = (await this.groups.find(filter).sort({ priorityScore: -1, latestDate: -1 }).limit(5000).lean())
+      .filter((group) => isValidHairQuestion(group.canonicalQuestion));
+    const clusters = new Map<string, typeof candidates>();
+    for (const group of candidates) {
+      const key = normalizedQuestionForGrouping(group.canonicalQuestion) || group.groupId;
+      const members = clusters.get(key) ?? [];
+      members.push(group);
+      clusters.set(key, members);
+    }
+    const groupKeys = new Map<string, string>();
+    for (const [key, members] of clusters) for (const member of members) groupKeys.set(member.groupId, key);
+    const occurrences = await this.occurrences.find({ groupId: { $in: candidates.map((group) => group.groupId) } })
+      .select('groupId signalId').lean();
+    const signalsByCluster = new Map<string, Set<string>>();
+    for (const occurrence of occurrences) {
+      const key = groupKeys.get(occurrence.groupId);
+      if (!key) continue;
+      const signals = signalsByCluster.get(key) ?? new Set<string>();
+      signals.add(occurrence.signalId);
+      signalsByCluster.set(key, signals);
+    }
+    const merged = [...clusters.entries()].map(([key, members]) => {
+      const group = members[0];
+      const latestDate = members.reduce<Date | undefined>((latest, member) => {
+        const date = member.latestDate;
+        return date && (!latest || date > latest) ? date : latest;
+      }, undefined);
+      const mentions = signalsByCluster.get(key)?.size ?? 0;
+      const sourcePlatforms = [...new Set(members.flatMap((member) => member.sourcePlatforms ?? []))];
+      const ageDays = latestDate ? Math.max(0, (Date.now() - latestDate.getTime()) / 86400000) : 365;
+      const priorityScore = Math.log1p(mentions) * 35
+        + Math.min(sourcePlatforms.length, 5) * 4
+        + Math.max(...members.map((member) => member.purchaseIntentScore ?? 0)) * 20
+        + Math.exp(-ageDays / 30) * 25;
+      return {
+        ...group,
+        mentions,
+        latestDate,
+        priorityScore,
+        mergedGroupIds: members.map((member) => member.groupId),
+        sourcePlatforms,
+        exampleUrls: [...new Set(members.flatMap((member) => member.exampleUrls ?? []))],
+        alternativeQuestions: [...new Set(members.flatMap((member) => [member.canonicalQuestion, ...(member.alternativeQuestions ?? [])]))],
+      };
+    }).sort((left, right) => right.priorityScore - left.priorityScore
+      || (right.latestDate?.getTime() ?? 0) - (left.latestDate?.getTime() ?? 0));
+    const start = (safePage - 1) * safeLimit;
+    return { items: merged.slice(start, start + safeLimit), total: merged.length, page: safePage, limit: safeLimit, mentionMethod: 'unique source signals' };
   }
   @Get(':id') async get(@Param('id') id: string) { const group = await this.groups.findOne({ groupId: id }).lean(); if (!group) throw new NotFoundException('Question group not found'); return group; }
   @Patch(':id') @UseGuards(RolesGuard) @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN, UserRole.ANALYST) async rename(@Param('id') id: string, @Body() body: RenameQuestionDto, @Req() req: any) {

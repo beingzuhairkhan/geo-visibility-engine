@@ -1,14 +1,78 @@
 'use client';
 
-import { AppSidebar } from '../sidebar';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiRequest, EmptyState, ErrorState, formatDate, LoadingState, PageShell, Panel, SourceLink, StatCards } from '../components/ui';
 import { Protected, useAuth } from '../auth';
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
+
+type QuestionGroup = {
+  groupId: string;
+  canonicalQuestion: string;
+  mentions: number;
+  priorityScore?: number;
+  latestDate?: string;
+  exampleUrls?: string[];
+  sourcePlatforms?: string[];
+};
+
 function Questions() {
-  const { token } = useAuth(); const [items, setItems] = useState<any[]>([]); const [query, setQuery] = useState(''); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [busy, setBusy] = useState('');
-  const load = useCallback(async () => { if (!token) return; const url = new URL(`${API}/questions`); url.searchParams.set('limit', '100'); if (query) url.searchParams.set('q', query); const response = await fetch(url, { headers: { authorization: `Bearer ${token}` }, credentials: 'include' }); if (!response.ok) throw new Error('Question data could not be loaded'); setItems((await response.json()).items); }, [token, query]);
-  useEffect(() => { void load().catch((reason) => setError(reason.message)); }, [load]);
-  async function edit(id: string, operation: 'rename' | 'merge' | 'split') { const value = window.prompt(operation === 'merge' ? `Target group ID: ${items.filter((item) => item.groupId !== id).map((item) => item.groupId).join(', ')}` : 'Canonical question'); if (!value) return; let url = `${API}/questions/${id}`; let method = 'PATCH'; let body: Record<string, unknown> = { canonicalQuestion: value }; if (operation === 'merge') { url += '/merge'; method = 'POST'; body = { targetGroupId: value }; } if (operation === 'split') { const signalIds = window.prompt('Comma-separated signal IDs to move'); if (!signalIds) return; url += '/split'; method = 'POST'; body = { canonicalQuestion: value, signalIds: signalIds.split(',').map((x) => x.trim()).filter(Boolean) }; } setBusy(id); setError(''); setMessage(''); try { const response = await fetch(url, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) }); if (!response.ok) throw new Error((await response.json()).message ?? `Could not ${operation} question`); setMessage(`Question ${operation} completed.`); await load(); } catch (reason) { setError(reason instanceof Error ? reason.message : `Could not ${operation} question`); } finally { setBusy(''); } }
-  return <main className="shell"><AppSidebar /><section className="main"><header><div><p className="eyebrow">QUESTION INTELLIGENCE</p><h1>Questions &amp; Signals</h1></div></header><input aria-label="Search questions" placeholder="Search question groups" value={query} onChange={(event) => setQuery(event.target.value)} />{message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}{items.length ? <div className="run-list">{items.map((item) => <article key={item.groupId}><h2>{item.canonicalQuestion}</h2><p>{item.mentions} unique signals · {item.category} · {item.intent}</p><small>{(item.exampleUrls ?? []).slice(0, 5).map((url: string) => <span key={url}><a href={url} target="_blank" rel="noreferrer">Source</a> </span>)}</small><p><button disabled={busy === item.groupId} onClick={() => void edit(item.groupId, 'rename')}>Rename</button> <button disabled={busy === item.groupId} onClick={() => void edit(item.groupId, 'merge')}>Merge</button> <button disabled={busy === item.groupId} onClick={() => void edit(item.groupId, 'split')}>Split</button></p></article>)}</div> : !error && <div className="empty">No analyzed question groups yet.</div>}</section></main>;
+  const { token } = useAuth();
+  const [items, setItems] = useState<QuestionGroup[]>([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setError('');
+    try {
+      const data = await apiRequest<{ items?: QuestionGroup[] }>('/questions?limit=30', token);
+      setItems(data.items ?? []);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Question groups could not be loaded');
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => { void load(); }, [load]);
+  const filtered = useMemo(() => items.filter((item) => item.canonicalQuestion.toLowerCase().includes(search.trim().toLowerCase())), [items, search]);
+  const mentions = items.reduce((sum, item) => sum + (item.mentions ?? 0), 0);
+  const topPriority = items.reduce((max, item) => Math.max(max, item.priorityScore ?? 0), 0);
+  const latest = items.reduce<string | undefined>((value, item) => !value || (item.latestDate && item.latestDate > value) ? item.latestDate : value, undefined);
+
+  return <PageShell
+    title="Questions & Groups"
+    subtitle="Distinct, source-backed hair-care questions ranked by mentions and recency."
+    eyebrow="QUESTION INTELLIGENCE"
+    searchValue={search}
+    searchPlaceholder="Search question groups"
+    onSearchChange={setSearch}
+    actionLabel="Refresh"
+    actionBusy={loading}
+    onAction={() => void load()}
+  >
+    <StatCards stats={[
+      { label: 'Groups', value: loading ? '—' : items.length, detail: 'Up to 30 ranked groups' },
+      { label: 'Mentions', value: loading ? '—' : mentions, detail: 'Unique source signals' },
+      { label: 'Top priority', value: loading ? '—' : topPriority.toFixed(1), detail: 'Frequency + recency score' },
+      { label: 'Latest signal', value: loading ? '—' : formatDate(latest), detail: 'Most recent group activity' },
+    ]} />
+    {error && <ErrorState message={error} onRetry={() => void load()} />}
+    <Panel title="Question groups" detail={`${filtered.length} of ${items.length} groups in the current result set`}>
+      {loading && !items.length ? <LoadingState label="Loading question groups…" />
+        : filtered.length ? <div className="table-wrap"><table><thead><tr>
+          <th>Question</th><th>Mentions</th><th>Priority</th><th>Latest date</th><th>Source</th>
+        </tr></thead><tbody>{filtered.map((item) => <tr key={item.groupId}>
+          <td className="truncate" title={item.canonicalQuestion}>{item.canonicalQuestion}</td>
+          <td>{item.mentions}</td>
+          <td>{Number(item.priorityScore ?? 0).toFixed(1)}</td>
+          <td>{formatDate(item.latestDate)}</td>
+          <td><div className="source-list">{(item.exampleUrls ?? []).slice(0, 3).map((url) => <SourceLink key={url} url={url} label="Open source discussion" />)}</div></td>
+        </tr>)}</tbody></table></div>
+          : <EmptyState title="No question groups found" detail="Collect and analyze public discussions to create validated groups." />}
+    </Panel>
+  </PageShell>;
 }
+
 export default function Page() { return <Protected><Questions /></Protected>; }

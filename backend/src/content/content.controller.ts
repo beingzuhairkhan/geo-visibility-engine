@@ -11,7 +11,7 @@ export class ContentController {
   constructor(private content: ContentService) {}
   @Get('opportunities') opportunities() { return this.content.opportunities(); }
   @Get('drafts') list() { return this.content.list(); }
-  @Post('generate') @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN, UserRole.ANALYST) generate(@Body() body: GenerateDraftDto, @Req() req: any) { return this.content.generate(body, req.user.sub); }
+  @Post('generate') @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN, UserRole.ANALYST) generate(@Body() body: GenerateDraftDto, @Req() req: any) { return this.content.generate(body, req.user.sub, req.user.workspaceId); }
   @Get('drafts/:id') get(@Param('id') id: string) { return this.content.get(id); }
   @Patch('drafts/:id') @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN, UserRole.ANALYST) update(@Param('id') id: string, @Body() body: UpdateDraftDto) { return this.content.update(id, body); }
   @Post('drafts/:id/approve') @Roles(UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN) approve(@Param('id') id: string) { return this.content.update(id, { status: 'APPROVED' }); }

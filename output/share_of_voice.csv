@@ -1,1 +1,7 @@
 run_date,model,brand,answers_mentioning,total_questions
+2026-12-21,groq:openai/gpt-oss-120b,Pilgrim,0,5
+2026-12-21,groq:openai/gpt-oss-120b,Minimalist,0,5
+2026-12-21,groq:openai/gpt-oss-120b,Mamaearth,1,5
+2026-12-21,groq:openai/gpt-oss-120b,The Derma Co,0,5
+2026-12-21,groq:openai/gpt-oss-120b,Plum,0,5
+2026-12-21,groq:openai/gpt-oss-120b,WOW Skin Science,1,5

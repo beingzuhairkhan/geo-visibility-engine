@@ -10,6 +10,8 @@ import { Queue } from 'bullmq';
 import { verifyCitation } from './citation-verifier';
 import { VISIBILITY_ANSWER_PROVIDER, VisibilityAnswerProvider } from './visibility.provider';
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
+import { LlmProvider } from '../ai/llm-fallback.service';
+import { Types } from 'mongoose';
 
 const BRANDS = ['Pilgrim', 'Minimalist', 'Mamaearth', 'The Derma Co', 'Plum', 'WOW Skin Science'];
 const QUESTIONS = [
@@ -25,27 +27,109 @@ export class VisibilityService {
   async seedQuestionSet() { for (let i = 0; i < QUESTIONS.length; i++) await this.questions.updateOne({ questionId: `hair-care-v1-${i + 1}` }, { $setOnInsert: { questionId: `hair-care-v1-${i + 1}`, question: QUESTIONS[i], setVersion: 'hair-care-v1', enabled: true } }, { upsert: true }); }
   async enqueue(runId: string = randomUUID()) {
     const workspaceId = WorkspaceContext.currentWorkspaceId();
+    const existingRun = await this.runs.findOne({ runId, workspaceId }).lean();
+    if (existingRun && ['COMPLETED', 'PARTIAL', 'FAILED'].includes(existingRun.status)) {
+      return { runId, jobId: `${workspaceId}-${runId}`, status: 'completed', provider: 'groq+sarvam', alreadyProcessed: true };
+    }
     const jobId = `${workspaceId}-${runId}`;
     const existing = await this.queue.getJob(jobId);
-    if (existing) return { runId, jobId: existing.id, status: await existing.getState(), provider: this.provider.providerName, alreadyQueued: true };
-    const job = await this.queue.add('benchmark', { runId, workspaceId }, { jobId, attempts: 1, removeOnComplete: { age: 604800, count: 500 }, removeOnFail: false });
-    return { runId, jobId: job.id, status: await job.getState(), provider: this.provider.providerName };
+    if (existing) return { runId, jobId: existing.id, status: await existing.getState(), provider: 'groq+sarvam', alreadyQueued: true };
+    const job = await this.queue.add('benchmark', { runId, workspaceId }, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 3000 }, removeOnComplete: { age: 604800, count: 500 }, removeOnFail: false });
+    return { runId, jobId: job.id, status: await job.getState(), provider: 'groq+sarvam' };
   }
   async jobStatus(id: string) { const job = await this.queue.getJob(id); const scope = WorkspaceContext.filter(); if (!job || (scope && String(job.data.workspaceId ?? DEFAULT_WORKSPACE_ID) !== String(scope.workspaceId))) return null; return { jobId: job.id, status: await job.getState(), progress: job.progress, failedReason: job.failedReason, result: job.returnvalue } }
   async run(runId: string) {
-    await this.seedQuestionSet(); const questions = await this.questions.find({ setVersion: 'hair-care-v1', enabled: true }).sort({ questionId: 1 }).lean(); const model = this.config.get<string>('GROQ_MODEL') ?? 'llama-3.3-70b-versatile';
-    const run: any = await this.runs.create({ runId, runDate: new Date(), modelProvider: 'groq', model, benchmarkSetVersion: 'hair-care-v1', totalQuestions: questions.length, status: 'RUNNING' } as any); let valid = 0;
-    for (const item of questions) {
-      try {
-        const answer = await this.provider.answer(item.question, model);
-        const citationVerifications = await Promise.all(answer.citations.map(verifyCitation));
-        const citationStatus = citationVerifications.length > 0 && citationVerifications.every((item) => item.status === 'VERIFIED') ? 'VERIFIED' : 'UNVERIFIED_MODEL_OUTPUT';
-        await this.results.updateOne({ runId, questionId: item.questionId, modelProvider: this.provider.providerName, model } as any, { $setOnInsert: { runId, questionId: item.questionId, question: item.question, model, modelProvider: this.provider.providerName }, $set: { generatedAnswer: answer.answer, brandsMentioned: answer.brands, citations: answer.citations, citationStatus, citationVerifications, promptVersion: 'groq-benchmark-v1', promptTokens: answer.promptTokens, completionTokens: answer.completionTokens, latencyMs: answer.latencyMs, measuredAt: new Date(), valid: true } }, { upsert: true });
-        valid++;
-      }
-      catch (error: any) { await this.results.updateOne({ runId, questionId: item.questionId, modelProvider: this.provider.providerName, model } as any, { $setOnInsert: { runId, questionId: item.questionId, question: item.question, model, modelProvider: this.provider.providerName }, $set: { generatedAnswer: '', brandsMentioned: [], citations: [], citationStatus: 'UNVERIFIED_MODEL_OUTPUT', citationVerifications: [], measuredAt: new Date(), valid: false, error: String(error?.message ?? 'benchmark failed').slice(0, 300) } }, { upsert: true }); }
+    await this.seedQuestionSet();
+    const questions = await this.questions.find({ setVersion: 'hair-care-v1', enabled: true }).sort({ questionId: 1 }).lean();
+    await this.runs.updateMany({ status: 'RUNNING', runDate: { $lt: new Date(Date.now() - 30 * 60 * 1000) } }, { $set: { status: 'FAILED' } });
+    const existing = await this.runs.findOne({ runId }).lean();
+    if (existing && ['COMPLETED', 'PARTIAL', 'FAILED'].includes(existing.status)) {
+      return { runId, status: existing.status, modelProvider: existing.modelProvider, model: existing.model, totalQuestions: existing.totalQuestions, validAnswers: await this.results.countDocuments({ runId, valid: true }), shareOfVoice: await this.share(runId), alreadyProcessed: true };
     }
-    const status = valid === questions.length ? 'COMPLETED' : valid ? 'PARTIAL' : 'FAILED'; await this.runs.updateOne({ _id: run._id }, { $set: { status } }); return { runId, status, modelProvider: this.provider.providerName, model, totalQuestions: questions.length, validAnswers: valid, shareOfVoice: await this.share(runId) };
+    if (existing?.status === 'RUNNING') return { runId, status: 'RUNNING', alreadyProcessing: true };
+    const models: Record<LlmProvider, string> = {
+      groq: this.config.get<string>('GROQ_MODEL') ?? 'llama-3.3-70b-versatile',
+      sarvam: this.config.get<string>('SARVAM_MODEL') ?? 'sarvam-105b',
+    };
+    const run: any = await this.runs.create({
+      runId,
+      workspaceId: new Types.ObjectId(WorkspaceContext.currentWorkspaceId()),
+      runDate: new Date(),
+      modelProvider: 'multi',
+      model: `${models.groq},${models.sarvam}`,
+      benchmarkSetVersion: 'hair-care-v1',
+      totalQuestions: questions.length * 2,
+      status: 'RUNNING',
+    } as any);
+    let valid = 0;
+    const validByProvider: Record<LlmProvider, number> = { groq: 0, sarvam: 0 };
+
+    for (const item of questions) {
+      let groqAnswer: Awaited<ReturnType<VisibilityAnswerProvider['answer']>> | undefined;
+      let sarvamAnswer: Awaited<ReturnType<VisibilityAnswerProvider['answer']>> | undefined;
+      let groqError: string | undefined;
+      let sarvamError: string | undefined;
+
+      try {
+        const answer = await this.provider.answer(item.question);
+        if (answer.provider === 'groq') groqAnswer = answer;
+        else {
+          sarvamAnswer = answer;
+          groqError = 'Groq was unavailable; Sarvam fallback supplied the answer';
+        }
+      } catch (error) {
+        groqError = error instanceof Error ? error.message : String(error);
+        sarvamError = groqError;
+      }
+
+      if (!sarvamAnswer) {
+        try {
+          sarvamAnswer = await this.provider.answer(item.question, ['sarvam']);
+        } catch (error) {
+          sarvamError = error instanceof Error ? error.message : String(error);
+        }
+      }
+
+      for (const [provider, answer, error] of [
+        ['groq', groqAnswer, groqError],
+        ['sarvam', sarvamAnswer, sarvamError],
+      ] as const) {
+        const model = answer?.model ?? models[provider];
+        const filter = { runId, questionId: item.questionId, modelProvider: provider, model };
+        let citationVerifications: Awaited<ReturnType<typeof verifyCitation>>[] = [];
+        if (answer) citationVerifications = await Promise.all(answer.citations.map(verifyCitation));
+        const citationStatus = citationVerifications.length > 0 && citationVerifications.every((verification) => verification.status === 'VERIFIED')
+          ? 'VERIFIED'
+          : 'UNVERIFIED_MODEL_OUTPUT';
+        await this.results.updateOne(filter as any, {
+          $setOnInsert: { runId, questionId: item.questionId, question: item.question, model, modelProvider: provider },
+          $set: {
+            generatedAnswer: answer?.answer ?? '',
+            brandsMentioned: answer?.brands ?? [],
+            citations: answer?.citations ?? [],
+            citationStatus,
+            citationVerifications,
+            promptVersion: 'dual-provider-v1',
+            promptTokens: answer?.promptTokens,
+            completionTokens: answer?.completionTokens,
+            latencyMs: answer?.latencyMs,
+            measuredAt: new Date(),
+            valid: Boolean(answer),
+            ...(answer ? {} : { error: (error ?? 'provider did not return an answer').slice(0, 500) }),
+          },
+          ...(answer ? { $unset: { error: 1 } } : {}),
+        }, { upsert: true });
+        if (answer) {
+          valid++;
+          validByProvider[provider]++;
+        }
+      }
+    }
+
+    const total = questions.length * 2;
+    const status = valid === total ? 'COMPLETED' : valid ? 'PARTIAL' : 'FAILED';
+    await this.runs.updateOne({ _id: run._id }, { $set: { status } });
+    return { runId, status, modelProvider: 'multi', model: run.model, totalQuestions: total, validAnswers: valid, validByProvider, shareOfVoice: await this.share(runId) };
   }
   async share(runId?: string) {
     const filter: Record<string, unknown> = { valid: true }; if (runId) filter.runId = runId;

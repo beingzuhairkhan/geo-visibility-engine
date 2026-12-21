@@ -91,10 +91,10 @@ export class ScheduledTaskService implements OnModuleInit {
   private async ensureWorkspaceSchedules() {
     const timezone = this.config.get<string>('APP_TIMEZONE') ?? 'Asia/Kolkata';
     const defaults = [
-      { task: 'collection', cronExpression: this.config.get<string>('COLLECTION_CRON') ?? '0 0 3 * * *', enabled: true },
-      { task: 'analysis', cronExpression: this.config.get<string>('ANALYSIS_CRON') ?? '*/15 * * * *', enabled: Boolean(this.config.get<string>('ANALYSIS_CRON')) },
-      { task: 'visibility', cronExpression: this.config.get<string>('VISIBILITY_CRON') ?? '0 9 * * 1', enabled: Boolean(this.config.get<string>('VISIBILITY_CRON')) },
-      { task: 'export', cronExpression: this.config.get<string>('EXPORT_CRON') ?? '0 5 * * 0', enabled: true },
+      { task: 'collection', cronExpression: this.config.get<string>('COLLECTION_CRON') ?? '0 2 * * 1', enabled: true },
+      { task: 'analysis', cronExpression: this.config.get<string>('ANALYSIS_CRON') ?? '0 3 * * 1', enabled: true },
+      { task: 'visibility', cronExpression: this.config.get<string>('VISIBILITY_CRON') ?? '0 4 * * 1', enabled: true },
+      { task: 'export', cronExpression: this.config.get<string>('EXPORT_CRON') ?? '0 5 * * 1', enabled: true },
     ] as const;
     const workspaceIds = await this.connection.collection('workspaces').find({}, { projection: { _id: 1 } }).toArray();
     if (!workspaceIds.some(({ _id }) => String(_id) === DEFAULT_WORKSPACE_ID)) {

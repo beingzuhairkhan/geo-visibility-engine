@@ -6,6 +6,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { z } from 'zod';
+import { resolve } from 'node:path';
 import { HealthModule } from './health/health.module';
 import { DataSourcesModule } from './data-sources/data-sources.module';
 import { AuthModule } from './auth/auth.module';
@@ -41,10 +42,11 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(32),
   SERPER_API_KEY: z.string().optional(),
   SERPAPI_API_KEY: z.string().optional(),
-  SERPAPI_KEY: z.string().optional(),
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
   GROQ_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+  SARVAM_API_KEY: z.string().optional(),
+  SARVAM_MODEL: z.string().default('sarvam-105b'),
   HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('30d'),
@@ -65,7 +67,9 @@ const envSchema = z.object({
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, validate: (config) => envSchema.parse(config) }),
+    // npm workspace scripts run with backend/ as the working directory, while
+    // this repository keeps its shared .env at the workspace root.
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: [resolve(process.cwd(), '.env'), resolve(process.cwd(), '..', '.env')], validate: (config) => envSchema.parse(config) }),
     MongooseModule.forRootAsync({ inject: [ConfigService], useFactory: (config: ConfigService) => ({ uri: config.get('DATABASE_URL') || config.getOrThrow('MONGODB_URI'), serverSelectionTimeoutMS: 8000 }) }),
     BullModule.forRootAsync({ imports: [ConfigModule], inject: [ConfigService], useFactory: (config: ConfigService) => ({ connection: { ...(config.get('REDIS_URL') ? { url: config.get('REDIS_URL') } : { host: config.get('REDIS_HOST'), port: config.get('REDIS_PORT'), username: config.get('REDIS_USERNAME') || undefined, password: config.get('REDIS_PASSWORD') || undefined, tls: config.get('REDIS_TLS') === 'true' ? {} : undefined }), maxRetriesPerRequest: null } }) }),
     ScheduleModule.forRoot(),

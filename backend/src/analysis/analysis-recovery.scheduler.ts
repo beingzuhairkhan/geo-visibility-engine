@@ -58,4 +58,55 @@ export class AnalysisRecoveryScheduler implements OnModuleInit {
       this.recovering = false;
     }
   }
+
+  async retryFailed(limit = 500): Promise<{ selected: number; queued: number; skipped: number; errors: string[] }> {
+    const failed = await this.signals.find({ processingStatus: ProcessingStatus.FAILED })
+      .select('_id workspaceId')
+      .sort({ updatedAt: 1 })
+      .limit(Math.min(Math.max(Math.floor(limit) || 500, 1), 500))
+      .lean();
+    let queued = 0;
+    let skipped = 0;
+    const errors: string[] = [];
+
+    for (const signal of failed) {
+      const workspaceId = String(signal.workspaceId ?? DEFAULT_WORKSPACE_ID);
+      try {
+        await WorkspaceContext.runWorkspace(workspaceId, async () => {
+          const claimed = await this.signals.updateOne(
+            { _id: signal._id, processingStatus: ProcessingStatus.FAILED },
+            { $set: { processingStatus: ProcessingStatus.RETRYING } },
+          );
+          if (!claimed.modifiedCount) {
+            skipped++;
+            return;
+          }
+
+          try {
+            const retryId = `signal-${workspaceId}-${String(signal._id)}-manual-retry-${Date.now()}-${queued}`;
+            await this.queue.add('analyze-signal', { signalId: String(signal._id), workspaceId }, {
+              jobId: retryId,
+              attempts: 3,
+              backoff: { type: 'exponential', delay: 2000 },
+              removeOnComplete: { age: 86400, count: 5000 },
+              removeOnFail: false,
+            });
+            queued++;
+          } catch (error) {
+            await this.signals.updateOne(
+              { _id: signal._id, processingStatus: ProcessingStatus.RETRYING },
+              { $set: { processingStatus: ProcessingStatus.FAILED } },
+            );
+            throw error;
+          }
+        });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        errors.push(`${String(signal._id)}: ${detail}`);
+        this.logger.error(`Failed to enqueue signal retry ${String(signal._id)}: ${detail}`);
+      }
+    }
+
+    return { selected: failed.length, queued, skipped, errors };
+  }
 }

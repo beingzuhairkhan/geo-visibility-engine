@@ -1,6 +1,15 @@
-import { calculateShareOfVoice } from './share-of-voice';
+import { calculateShareOfVoice, normalizeBrandName } from './share-of-voice';
 
 describe('share of voice', () => {
+  it('normalizes brand name variants without counting duplicate names twice', () => {
+    expect(normalizeBrandName('TheDermaCo')).toBe('the derma co');
+    expect(normalizeBrandName('WOW Skin Science')).toBe('wow skin science');
+    const result = calculateShareOfVoice([
+      { valid: true, brandsMentioned: ['TheDermaCo', 'The Derma Co', 'WOW Skin'] },
+    ], ['The Derma Co', 'WOW Skin Science']);
+    expect(result[0].answersMentioning).toBe(1);
+    expect(result[1].answersMentioning).toBe(1);
+  });
   it.each([
     ['trims configured brand names', ' Pilgrim ', [['pilgrim']], 1],
     ['trims and folds answer brand names', 'Pilgrim', [[' PILGRIM ']], 1],

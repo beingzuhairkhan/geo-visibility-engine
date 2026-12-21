@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 
 type Circuit = { failures: number; openedUntil: number };
 const circuits = new Map<string, Circuit>();
-const PROVIDER_HOSTS: Record<string, string> = { serper: 'google.serper.dev', serpapi: 'serpapi.com', groq: 'api.groq.com' };
+const PROVIDER_HOSTS: Record<string, string> = { serper: 'google.serper.dev', serpapi: 'serpapi.com', groq: 'api.groq.com', sarvam: 'api.sarvam.ai' };
 
 export function isPublicAddress(address: string): boolean {
   const version = isIP(address);

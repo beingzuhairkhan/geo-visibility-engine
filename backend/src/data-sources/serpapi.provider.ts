@@ -1,6 +1,6 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { normalizeUrl } from '../collection/identity';
+import { normalizeSearchResultUrl } from '../collection/identity';
 import { NormalizedSourceResult, SearchOptions } from './provider';
 import { resilientFetch, safeJson } from './resilient-fetch';
 
@@ -48,15 +48,22 @@ export class SerpApiProvider {
       const sourceUrl = typeof row.link === 'string' ? row.link : typeof row.url === 'string' ? row.url : shortcode ? `https://www.instagram.com/p/${shortcode}/` : surface === 'instagram_profile' ? `https://www.instagram.com/${username}/` : undefined;
       const title = typeof row.title === 'string' ? row.title : typeof row.name === 'string' ? row.name : typeof row.full_name === 'string' ? row.full_name : surface.startsWith('instagram_') ? `${username} public Instagram post` : undefined;
       if (!sourceUrl || !title) return [];
-      const canonicalUrl = normalizeUrl(sourceUrl); if (!canonicalUrl) return [];
+      const canonicalUrl = normalizeSearchResultUrl(sourceUrl); if (!canonicalUrl) return [];
       const host = new URL(canonicalUrl).hostname.toLowerCase();
-      const sourcePlatform = surface === 'google' || surface === 'bing' || surface === 'google_news' ? host.includes('reddit.com') ? 'reddit' : host.includes('quora.com') ? 'quora' : host.includes('instagram.com') ? 'instagram' : surface === 'google_news' ? 'news' : 'web' : surface.startsWith('instagram_') ? 'instagram' : surface;
+      if (host === 'google.com' || host.endsWith('.google.com')) return [];
+      const sourcePlatform = surface === 'google' || surface === 'bing' || surface === 'google_news'
+        ? host === 'reddit.com' || host.endsWith('.reddit.com') || host === 'redd.it' || host.endsWith('.redd.it') ? 'reddit'
+          : host === 'quora.com' || host.endsWith('.quora.com') ? 'quora'
+            : host === 'instagram.com' || host.endsWith('.instagram.com') ? 'instagram'
+              : surface === 'google_news' ? 'news' : 'web'
+        : surface.startsWith('instagram_') ? 'instagram' : surface;
       const rawDate = row.date ?? row.published_date;
       const parsedDate = typeof rawDate === 'string' ? new Date(rawDate) : undefined;
       const externalId = typeof row.asin === 'string' ? row.asin : typeof row.id === 'string' ? row.id : shortcode;
       const captions = Array.isArray(row.media_captions) ? row.media_captions.filter((value): value is string => typeof value === 'string').join(' ') : undefined;
       const snippet = typeof row.snippet === 'string' ? row.snippet : typeof row.description === 'string' ? row.description : typeof row.caption === 'string' ? row.caption : captions;
-      return [{ sourcePlatform, provider: 'serpapi', collectionMethod: surface, sourceUrl, canonicalUrl, externalId, title, snippet, keyword: query, contentType: contentType as NormalizedSourceResult['contentType'], publishedAt: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : undefined, metadata: { engine: surface, position: row.position, dataNature: surface === 'amazon' ? 'product_listing' : surface === 'youtube' ? 'video_search_no_comments' : surface === 'instagram_popular' ? 'instagram_popular_results' : surface === 'instagram_profile' ? 'public_profile_posts_first_page' : undefined } }];
+      const sourceUrlWithPostSlash = shortcode ? canonicalUrl.replace(/\/?$/, '/') : canonicalUrl;
+      return [{ sourcePlatform, provider: 'serpapi', collectionMethod: surface, sourceUrl: sourceUrlWithPostSlash, canonicalUrl: sourceUrlWithPostSlash, externalId, title, snippet, keyword: query, contentType: contentType as NormalizedSourceResult['contentType'], publishedAt: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : undefined, metadata: { engine: surface, position: row.position, dataNature: surface === 'amazon' ? 'product_listing' : surface === 'youtube' ? 'video_search_no_comments' : surface === 'instagram_popular' ? 'instagram_popular_results' : surface === 'instagram_profile' ? 'public_profile_posts_first_page' : undefined } }];
     }).slice(0, Math.min(Math.max(options.limit ?? 10, 1), 100));
   }
   private rows(surface: SerpSurface, payload: RecordValue): RecordValue[] {

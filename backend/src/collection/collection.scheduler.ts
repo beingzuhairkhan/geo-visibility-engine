@@ -12,10 +12,10 @@ export class CollectionScheduler implements OnModuleInit {
   private readonly logger = new Logger(CollectionScheduler.name);
   constructor(@InjectQueue('collection-queue') private queue: Queue, private config: ConfigService, private scheduler: SchedulerRegistry) {}
   onModuleInit() {
-    this.configureSchedule(this.config.get<string>('COLLECTION_CRON') ?? '0 0 3 * * *', this.config.get<string>('APP_TIMEZONE') ?? 'Asia/Kolkata', true, DEFAULT_WORKSPACE_ID);
+    this.configureSchedule(this.config.get<string>('COLLECTION_CRON') ?? '0 2 * * 1', this.config.get<string>('APP_TIMEZONE') ?? 'Asia/Kolkata', true, DEFAULT_WORKSPACE_ID);
   }
   configureSchedule(cronExpression: string, timeZone: string, enabled: boolean, workspaceId = DEFAULT_WORKSPACE_ID) {
-    const name = `daily-public-collection-${workspaceId}`;
+    const name = `scheduled-public-collection-${workspaceId}`;
     if (this.scheduler.doesExist('cron', name)) this.scheduler.deleteCronJob(name);
     if (!enabled) return;
     const job = CronJob.from({ cronTime: cronExpression, timeZone, onTick: () => void WorkspaceContext.runWorkspace(workspaceId, () => this.collectDaily()).catch((error) => this.logger.error(`Scheduled collection failed: ${error instanceof Error ? error.message : 'unknown error'}`)) });
@@ -23,16 +23,37 @@ export class CollectionScheduler implements OnModuleInit {
     job.start();
   }
   async collectDaily() {
-    const queryList = (this.config.get<string>('COLLECTION_QUERIES') ?? 'hair fall India\nhair growth serum India\nrosemary oil hair India').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 30);
-    const timeZone = this.config.get<string>('APP_TIMEZONE') ?? 'Asia/Kolkata';
-    const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const queryList = (this.config.get<string>('COLLECTION_QUERIES') ?? [
+      'site:reddit.com hair fall India question',
+      'site:reddit.com hair loss India question',
+      'site:reddit.com hair shedding India question',
+      'site:reddit.com hair thinning India question',
+      'site:reddit.com hair growth serum India question',
+      'site:reddit.com rosemary oil hair growth question',
+      'site:reddit.com shampoo hair fall India question',
+      'site:reddit.com scalp care hair loss question',
+      'site:reddit.com dandruff hair fall question',
+      'site:reddit.com hair breakage India question',
+      'site:quora.com hair fall India question',
+      'site:quora.com hair loss India question',
+      'site:quora.com hair shedding India question',
+      'site:quora.com hair thinning India question',
+      'site:quora.com hair growth serum India question',
+      'site:quora.com rosemary oil hair growth question',
+      'site:quora.com shampoo hair fall India question',
+      'site:quora.com scalp care hair loss question',
+      'site:quora.com dandruff hair fall question',
+      'site:quora.com hair breakage India question',
+    ].join('\n')).split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 30);
     const workspaceId = WorkspaceContext.currentWorkspaceId() ?? DEFAULT_WORKSPACE_ID;
-    const key = createHash('sha256').update(`scheduled-collection:${workspaceId}:${day}`).digest('hex').slice(0, 40);
+    const scheduleSlot = new Date().toISOString().slice(0, 16);
+    const key = createHash('sha256').update(`scheduled-collection:${workspaceId}:${scheduleSlot}`).digest('hex').slice(0, 40);
     try {
       const jobId = `${workspaceId}-${key}`;
-      const job = await this.queue.add('collect', { runId: key, queries: queryList, sources: ['serper'], workspaceId }, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
-      this.logger.log(`Scheduled collection queued for ${day}: ${job.id}`);
-      return { runId: key, jobId: job.id, status: await job.getState() };
+      const sources = ['serper', 'serpapi'];
+      const job = await this.queue.add('collect', { runId: key, queries: queryList, sources, workspaceId }, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
+      this.logger.log(`Scheduled collection queued for ${scheduleSlot}: ${job.id}`);
+      return { runId: key, jobId: job.id, status: await job.getState(), sources };
     } catch (error) {
       this.logger.error(`Scheduled collection enqueue failed: ${error instanceof Error ? error.message : 'unknown error'}`);
       throw error;

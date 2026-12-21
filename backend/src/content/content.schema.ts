@@ -1,8 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, Types } from 'mongoose';
 import { workspaceScopePlugin } from '../auth/workspace-scope';
 @Schema({ timestamps: true })
 export class ContentDraft {
+  @Prop({ type: Types.ObjectId, ref: 'Workspace', required: true, index: true }) workspaceId: Types.ObjectId;
   @Prop({ required: true, index: true }) questionGroupId: string;
   @Prop({ required: true }) title: string;
   @Prop({ required: true, enum: ['article', 'faq', 'guide'] }) contentType: string;

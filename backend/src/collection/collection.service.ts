@@ -5,13 +5,14 @@ import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import { CollectedSignal, CollectedSignalDocument } from './collected-signal.schema';
+import { CollectedSignal, CollectedSignalDocument, ProcessingStatus } from './collected-signal.schema';
 import { contentHash, isNearDuplicate, stableSignalKey } from './identity';
 import { CollectionRun, CollectionRunDocument } from './collection.schema';
 import { SerperIndexedSearchProvider } from '../data-sources/serper.provider';
 import { SerpApiProvider, SerpSurface } from '../data-sources/serpapi.provider';
 import { SignalObservation, SignalObservationDocument } from './signal-observation.schema';
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
+import { isHairFallGrowthSignal } from '../questions/question-quality';
 
 @Injectable()
 export class CollectionService {
@@ -61,6 +62,13 @@ export class CollectionService {
     const startedAt = new Date();
     const run = await this.runs.findOneAndUpdate({ runId }, { $set: { startedAt, status: 'RUNNING', queries, sourcesAttempted: sources, errors: [], recordsCollected: 0, newRecords: 0, duplicateRecords: 0 } }, { upsert: true, new: true, setDefaultsOnInsert: true });
     let recordsCollected = 0, newRecords = 0, duplicateRecords = 0; const errors: string[] = [];
+    const stored = await this.signals.find({ processingStatus: { $ne: ProcessingStatus.SKIPPED } }).select('title snippet keyword').lean();
+    for (const signal of stored) {
+      const text = `${signal.title ?? ''} ${signal.snippet ?? ''} ${signal.keyword ?? ''}`;
+      if (!isHairFallGrowthSignal(text)) {
+        await this.signals.updateOne({ _id: (signal as any)._id }, { $set: { processingStatus: 'SKIPPED', rejectionReason: 'Not relevant to hair fall or hair growth', rejectedAt: startedAt } });
+      }
+    }
     for (const query of queries) {
       if ((await this.runs.exists({ runId, cancelRequested: true }))) { await this.runs.updateOne({ runId }, { $set: { status: 'CANCELLED', completedAt: new Date(), cancelRequested: false, recordsCollected, newRecords, duplicateRecords, errors } }); return { runId, status: 'CANCELLED', recordsCollected, newRecords, duplicateRecords, errors }; }
       for (const source of sources) try {
@@ -80,9 +88,19 @@ export class CollectionService {
           recordsCollected += points.length;
           continue;
         }
-        const results = source === 'serper' ? await this.serper.search(query) : await this.serpapi.search(source as SerpSurface, query); recordsCollected += results.length;
+        const serpApiSurface: SerpSurface = source === 'serpapi' ? 'google' : source as SerpSurface;
+        const results = source === 'serper' ? await this.serper.search(query) : await this.serpapi.search(serpApiSurface, query); recordsCollected += results.length;
         for (const item of results) {
           const now = new Date();
+          if (!item.sourceUrl || !isHairFallGrowthSignal(`${item.title ?? ''} ${item.snippet ?? ''} ${query}`)) {
+            const rejectedHash = contentHash(item.title, undefined, item.snippet);
+            const rejectedKey = stableSignalKey(item.sourcePlatform, item.externalId, item.canonicalUrl, `${rejectedHash}:${item.provider}`);
+            await this.signals.updateOne({ identityKey: rejectedKey }, {
+              $setOnInsert: { ...item, identityKey: rejectedKey, contentHash: rejectedHash, firstSeenAt: now, lastSeenAt: now, lastCollectedAt: now, keyword: query, observationCount: 0, processingStatus: 'SKIPPED', rejectionReason: item.sourceUrl ? 'Not relevant to hair fall or hair growth' : 'Missing direct source URL', rejectedAt: now },
+            }, { upsert: true });
+            duplicateRecords++;
+            continue;
+          }
           const hash = contentHash(item.title, undefined, item.snippet);
           const identityKey = stableSignalKey(item.sourcePlatform, item.externalId, item.canonicalUrl, `${hash}:${item.provider}`);
           const identityFilters: Record<string, unknown>[] = [{ identityKey }];
@@ -102,7 +120,7 @@ export class CollectionService {
           }
           let observationIdentityKey = identityKey;
           try {
-            const outcome = await this.signals.updateOne({ $or: identityFilters }, { $setOnInsert: { ...item, identityKey, contentHash: hash, firstSeenAt: now, processingStatus: 'PENDING', observationCount: 0 }, $set: { lastSeenAt: now, lastCollectedAt: now, provider: item.provider, keyword: query } }, { upsert: true });
+            const outcome = await this.signals.updateOne({ $or: identityFilters }, { $setOnInsert: { ...item, identityKey, contentHash: hash, firstSeenAt: now, processingStatus: 'PENDING', observationCount: 0, lastSeenAt: now, lastCollectedAt: now, keyword: query } }, { upsert: true });
             if (outcome.upsertedCount) {
               newRecords++;
               await this.analysisQueue.add('analyze-signal', { signalId: String(outcome.upsertedId), workspaceId: WorkspaceContext.currentWorkspaceId() }, { jobId: `signal-${WorkspaceContext.currentWorkspaceId()}-${outcome.upsertedId}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 5000 }, removeOnFail: false });

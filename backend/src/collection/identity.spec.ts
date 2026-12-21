@@ -1,4 +1,4 @@
-import { contentHash, isNearDuplicate, normalizeUrl, stableSignalKey } from './identity';
+import { contentHash, isNearDuplicate, normalizeSearchResultUrl, normalizeUrl, stableSignalKey } from './identity';
 
 describe('signal identity normalization', () => {
   it.each([
@@ -82,6 +82,14 @@ describe('signal identity normalization', () => {
   it('treats repeated tracked URLs as the same canonical URL', () => {
     expect(normalizeUrl('https://example.com/post?utm_campaign=spring'))
       .toBe(normalizeUrl('https://example.com/post'));
+  });
+
+  it('unwraps Google result redirects to the direct discussion URL', () => {
+    expect(normalizeSearchResultUrl('https://www.google.com/url?q=https%3A%2F%2Fwww.reddit.com%2Fr%2Fhaircare%2Fcomments%2Fabc%2F'))
+      .toBe('https://www.reddit.com/r/haircare/comments/abc');
+    expect(normalizeSearchResultUrl('https://www.google.co.in/url?url=https%3A%2F%2Fwww.quora.com%2Fhair-fall'))
+      .toBe('https://www.quora.com/hair-fall');
+    expect(normalizeSearchResultUrl('https://www.google.com/goto?url=opaque')).toBeUndefined();
   });
 
   it('rejects unsafe schemes and embedded credentials', () => {

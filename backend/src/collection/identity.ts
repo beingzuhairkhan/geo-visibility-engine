@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 export const NORMALIZATION_VERSION = 2;
 const TRACKING_KEYS = new Set(['fbclid', 'gclid', 'mc_cid', 'mc_eid', 'ref', 'ref_src']);
+const GOOGLE_HOST = /^(?:[a-z0-9-]+\.)*google\.(?:com|[a-z]{2,3}|(?:co|com)\.[a-z]{2})$/i;
 
 export function normalizeUrl(input?: string | null): string | undefined {
   if (!input?.trim()) return undefined;
@@ -19,6 +20,25 @@ export function normalizeUrl(input?: string | null): string | undefined {
     url.pathname = url.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') || '/';
     return url.toString();
   } catch { return undefined; }
+}
+
+export function normalizeSearchResultUrl(input?: string | null): string | undefined {
+  if (!input?.trim()) return undefined;
+  try {
+    const url = new URL(input.trim());
+    const host = url.hostname.toLowerCase();
+    const isGoogleHost = GOOGLE_HOST.test(host);
+    if (!isGoogleHost) return normalizeUrl(input);
+    if (url.pathname !== '/url') return undefined;
+    const destination = url.searchParams.get('q') ?? url.searchParams.get('url');
+    if (!destination) return undefined;
+    const directUrl = new URL(destination);
+    const directHost = directUrl.hostname.toLowerCase();
+    if (GOOGLE_HOST.test(directHost)) return undefined;
+    return normalizeUrl(destination);
+  } catch {
+    return undefined;
+  }
 }
 
 export function contentHash(title?: string, content?: string, snippet?: string): string {
