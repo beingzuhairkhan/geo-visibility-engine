@@ -38,7 +38,6 @@ export function AppSidebar() {
       </div>)}
     </nav>
     <div className="sidebar-bottom">
-      <div className="signal-card"><span className="signal-icon"><Activity size={15} /></span><div><strong>Visibility pulse</strong><small>Workspace insights</small></div><span className="signal-arrow">↗</span></div>
       <div className="sidebar-user"><span className="user-avatar">{initials || 'P'}</span><span className="user-meta"><strong>{user?.name ?? 'Your workspace'}</strong><small>{user?.role?.replaceAll('_', ' ') ?? 'Member'}</small></span><span className="user-menu-dots">•••</span></div>
     </div>
   </aside>;
