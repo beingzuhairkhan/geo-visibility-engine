@@ -10,6 +10,7 @@ import { QuestionGroup, QuestionGroupDocument, QuestionOccurrence, QuestionOccur
 import { createHash } from 'node:crypto';
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
 import { directSourceUrls, isHairFallGrowthSignal, isQuestionSupportedBySignal, isValidHairQuestion, normalizedQuestionForGrouping } from '../questions/question-quality';
+import { warnRedisUnavailable } from '../security/redis-resilience';
 
 @Processor('analysis-queue', { concurrency: 2 })
 export class AnalysisProcessor extends WorkerHost {
@@ -29,14 +30,21 @@ export class AnalysisProcessor extends WorkerHost {
       const result = await this.groq.analyzeSignal({ title: signal.title, snippet: signal.snippet, sourceUrl: signal.sourceUrl });
       await this.signals.updateOne({ _id: signal._id, workerId: String(job.id) }, { $set: { processingStatus: ProcessingStatus.COMPLETED, analysis: result.analysis, analysisProvider: result.provider, analysisModel: result.model, analysisLatencyMs: result.latencyMs, analysisPromptVersion: ANALYSIS_PROMPT_VERSION, analysisPromptTokens: result.promptTokens, analysisCompletionTokens: result.completionTokens }, $unset: { workerId: 1, lockedAt: 1, leaseExpiresAt: 1, analysisError: 1, analysisErrorStack: 1 } });
       const sourceUrl = directSourceUrls(signal.sourceUrl ? [signal.sourceUrl] : [])[0];
+      let groupingSkipped = 0;
       for (const question of result.analysis.questions) {
         if (!sourceUrl || !isQuestionSupportedBySignal(question, `${signal.title ?? ''} ${signal.snippet ?? ''}`)) continue;
         const normalizedQuestion = normalizedQuestionForGrouping(question);
         if (normalizedQuestion.length < 8) continue;
         const groupId = createHash('sha256').update(normalizedQuestion).digest('hex').slice(0, 24);
-        await this.grouping.add('upsert-question', { groupId, normalizedQuestion, question, signalId: String(signal._id), workspaceId, platform: signal.sourcePlatform, sourceUrl, evidenceTitle: signal.title, evidenceSnippet: signal.snippet, observedAt: signal.lastCollectedAt ?? signal.lastSeenAt, brands: result.analysis.brands, painPoints: result.analysis.painPoints, purchaseIntent: result.analysis.purchaseIntent }, { jobId: `${job.id}-${groupId}`, attempts: 3, backoff: { type: 'exponential', delay: 1000 } });
+        try {
+          await this.grouping.add('upsert-question', { groupId, normalizedQuestion, question, signalId: String(signal._id), workspaceId, platform: signal.sourcePlatform, sourceUrl, evidenceTitle: signal.title, evidenceSnippet: signal.snippet, observedAt: signal.lastCollectedAt ?? signal.lastSeenAt, brands: result.analysis.brands, painPoints: result.analysis.painPoints, purchaseIntent: result.analysis.purchaseIntent }, { jobId: `${job.id}-${groupId}`, attempts: 3, backoff: { type: 'exponential', delay: 1000 } });
+        } catch (error) {
+          warnRedisUnavailable(this.logger, 'question groups from this analysis were not queued', error);
+          groupingSkipped = 1;
+          break;
+        }
       }
-      return { analyzed: true, questions: result.analysis.questions.length, model: result.model, latencyMs: result.latencyMs };
+      return { analyzed: true, questions: result.analysis.questions.length, groupingSkipped, model: result.model, latencyMs: result.latencyMs };
     } catch (error) {
       const analysisError = error instanceof Error ? error.message : String(error);
       const analysisErrorStack = error instanceof Error ? error.stack : undefined;

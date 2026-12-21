@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { CronJob } from 'cron';
 import { ConfigService } from '@nestjs/config';
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
+import { warnRedisUnavailable } from '../security/redis-resilience';
 
 @Injectable()
 export class CollectionScheduler implements OnModuleInit {
@@ -51,9 +52,14 @@ export class CollectionScheduler implements OnModuleInit {
     try {
       const jobId = `${workspaceId}-${key}`;
       const sources = ['serper', 'serpapi'];
-      const job = await this.queue.add('collect', { runId: key, queries: queryList, sources, workspaceId }, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
-      this.logger.log(`Scheduled collection queued for ${scheduleSlot}: ${job.id}`);
-      return { runId: key, jobId: job.id, status: await job.getState(), sources };
+      try {
+        const job = await this.queue.add('collect', { runId: key, queries: queryList, sources, workspaceId }, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
+        this.logger.log(`Scheduled collection queued for ${scheduleSlot}: ${job.id}`);
+        return { runId: key, jobId: job.id, status: await job.getState(), sources };
+      } catch (error) {
+        warnRedisUnavailable(this.logger, 'scheduled collection was skipped', error);
+        return { runId: key, jobId: null, status: 'unavailable', sources };
+      }
     } catch (error) {
       this.logger.error(`Scheduled collection enqueue failed: ${error instanceof Error ? error.message : 'unknown error'}`);
       throw error;

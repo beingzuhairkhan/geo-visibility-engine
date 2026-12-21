@@ -7,6 +7,7 @@ import { Model } from 'mongoose';
 import { Queue } from 'bullmq';
 import { CollectedSignal, CollectedSignalDocument, ProcessingStatus } from '../collection/collected-signal.schema';
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
+import { warnRedisUnavailable } from '../security/redis-resilience';
 
 @Injectable()
 export class AnalysisScheduler {
@@ -31,17 +32,24 @@ export class AnalysisScheduler {
       processingStatus: { $in: [ProcessingStatus.PENDING, ProcessingStatus.RETRYING] },
     }).select('_id').sort({ createdAt: 1 }).limit(500).lean();
     let queued = 0;
+    let skipped = 0;
     for (const signal of signals) {
       const workspaceId = WorkspaceContext.currentWorkspaceId() ?? DEFAULT_WORKSPACE_ID;
-      const job = await this.queue.add('analyze-signal', { signalId: String(signal._id), workspaceId }, {
-        jobId: `signal-${workspaceId}-${signal._id}`,
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 2000 },
-        removeOnComplete: { age: 86400, count: 5000 },
-        removeOnFail: false,
-      });
-      if (job.id) queued++;
+      try {
+        const job = await this.queue.add('analyze-signal', { signalId: String(signal._id), workspaceId }, {
+          jobId: `signal-${workspaceId}-${signal._id}`,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 2000 },
+          removeOnComplete: { age: 86400, count: 5000 },
+          removeOnFail: false,
+        });
+        if (job.id) queued++;
+      } catch (error) {
+        skipped = signals.length - queued;
+        warnRedisUnavailable(this.logger, 'pending signal analysis jobs were not queued', error);
+        break;
+      }
     }
-    return { queued };
+    return { queued, skipped, status: skipped ? (queued ? 'partial' : 'unavailable') : 'completed' };
   }
 }

@@ -96,10 +96,14 @@ function Dashboard() {
     setMessage('Submitting source collection…');
     try {
       const query = search.trim().startsWith('site:') ? search.trim() : `site:reddit.com ${search.trim()}`;
-      const job = await apiRequest<{ jobId: string; runId: string }>('/collection/run', token, {
+      const job = await apiRequest<{ jobId?: string | null; runId: string; status: string }>('/collection/run', token, {
         method: 'POST',
         body: { queries: [query], sources: ['serper', 'serpapi'] },
       });
+      if (!job.jobId || job.status === 'unavailable') {
+        setMessage('Collection was not queued because Redis is unavailable. Try again when Redis reconnects.');
+        return;
+      }
       setMessage(`Collection queued · ${job.runId}`);
       for (let attempt = 0; attempt < 45; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 2000));

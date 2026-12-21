@@ -92,7 +92,7 @@ const envSchema = z.object({
     // this repository keeps its shared .env at the workspace root.
     ConfigModule.forRoot({ isGlobal: true, envFilePath: [resolve(process.cwd(), '.env'), resolve(process.cwd(), '..', '.env')], validate: (config) => envSchema.parse(config) }),
     MongooseModule.forRootAsync({ inject: [ConfigService], useFactory: (config: ConfigService) => ({ uri: config.get('DATABASE_URL') || config.getOrThrow('MONGODB_URI'), serverSelectionTimeoutMS: 8000 }) }),
-    BullModule.forRootAsync({ imports: [ConfigModule], inject: [ConfigService], useFactory: (config: ConfigService) => ({ connection: { ...(config.get('REDIS_URL') ? { url: config.get('REDIS_URL') } : { host: config.get('REDIS_HOST'), port: config.get('REDIS_PORT'), username: config.get('REDIS_USERNAME') || undefined, password: config.get('REDIS_PASSWORD') || undefined, tls: config.get('REDIS_TLS') === 'true' ? {} : undefined }), maxRetriesPerRequest: null } }) }),
+    BullModule.forRootAsync({ imports: [ConfigModule], inject: [ConfigService], useFactory: (config: ConfigService) => ({ connection: { ...(config.get('REDIS_URL') ? { url: config.get('REDIS_URL') } : { host: config.get('REDIS_HOST'), port: config.get('REDIS_PORT'), username: config.get('REDIS_USERNAME') || undefined, password: config.get('REDIS_PASSWORD') || undefined, tls: config.get('REDIS_TLS') === 'true' ? {} : undefined }), maxRetriesPerRequest: null, connectTimeout: 1500, enableOfflineQueue: false, retryStrategy: (times: number) => times > 3 ? null : Math.min(times * 250, 750) } }) }),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({
       imports: [SecurityModule],

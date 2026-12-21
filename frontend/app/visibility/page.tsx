@@ -94,7 +94,11 @@ function Visibility() {
     setError('');
     setMessage('Submitting Groq + Sarvam benchmark…');
     try {
-      const submission = await apiRequest<{ jobId: string }>('/visibility/run', token, { method: 'POST' });
+      const submission = await apiRequest<{ jobId?: string | null; status: string }>('/visibility/run', token, { method: 'POST' });
+      if (!submission.jobId || submission.status === 'unavailable') {
+        setMessage('Benchmark was not queued because Redis is unavailable. Try again when Redis reconnects.');
+        return;
+      }
       for (let attempt = 0; attempt < 90; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         const job = await apiRequest<{ status: string; failedReason?: string; result?: { status?: string; validByProvider?: { groq?: number; sarvam?: number } } }>(`/visibility/jobs/${encodeURIComponent(submission.jobId)}`, token);

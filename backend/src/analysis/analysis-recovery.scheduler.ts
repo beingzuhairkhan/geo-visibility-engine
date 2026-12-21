@@ -8,6 +8,7 @@ import { CronJob } from 'cron';
 import { CollectedSignal, CollectedSignalDocument, ProcessingStatus } from '../collection/collected-signal.schema';
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
 import { signalRejectionReason } from '../questions/question-quality';
+import { warnRedisUnavailable } from '../security/redis-resilience';
 
 @Injectable()
 export class AnalysisRecoveryScheduler implements OnModuleInit {
@@ -39,6 +40,7 @@ export class AnalysisRecoveryScheduler implements OnModuleInit {
         ],
       }, { projection: { _id: 1, workspaceId: 1, processingStatus: 1, leaseExpiresAt: 1, title: 1, snippet: 1, keyword: 1, sourceUrl: 1, canonicalUrl: 1 } }).limit(250).toArray();
       for (const signal of pendingRecovery) {
+        let queueUnavailable = false;
         const workspaceId = String(signal.workspaceId ?? DEFAULT_WORKSPACE_ID);
         await WorkspaceContext.runWorkspace(workspaceId, async () => {
         const id = String(signal._id);
@@ -58,9 +60,11 @@ export class AnalysisRecoveryScheduler implements OnModuleInit {
           recovered++;
         } catch (error) {
           await this.signals.updateOne({ _id: signal._id, processingStatus: ProcessingStatus.RETRYING }, { $set: { processingStatus: ProcessingStatus.FAILED } });
-          throw error;
+          warnRedisUnavailable(this.logger, 'analysis lease recovery is paused', error);
+          queueUnavailable = true;
         }
         });
+        if (queueUnavailable) break;
       }
       if (recovered) this.logger.log(`Recovered ${recovered} expired analysis leases`);
       return { recovered };
@@ -84,6 +88,7 @@ export class AnalysisRecoveryScheduler implements OnModuleInit {
 
     for (const signal of failed) {
       const workspaceId = String(signal.workspaceId ?? DEFAULT_WORKSPACE_ID);
+      let queueUnavailable = false;
       try {
         await WorkspaceContext.runWorkspace(workspaceId, async () => {
           const reason = signalRejectionReason(`${signal.title ?? ''} ${signal.snippet ?? ''} ${signal.keyword ?? ''}`, signal.sourceUrl ?? signal.canonicalUrl);
@@ -119,9 +124,12 @@ export class AnalysisRecoveryScheduler implements OnModuleInit {
               { _id: signal._id, processingStatus: ProcessingStatus.RETRYING },
               { $set: { processingStatus: ProcessingStatus.FAILED } },
             );
-            throw error;
+            warnRedisUnavailable(this.logger, 'failed-signal retries are paused', error);
+            queueUnavailable = true;
+            skipped++;
           }
         });
+        if (queueUnavailable) break;
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         errors.push(`${String(signal._id)}: ${detail}`);

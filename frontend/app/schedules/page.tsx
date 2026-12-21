@@ -72,8 +72,10 @@ function Schedules() {
     setError('');
     setMessage(`Starting ${task}…`);
     try {
-      const result = await apiRequest<{ jobId?: string; runId?: string; status?: string }>(`/schedules/${encodeURIComponent(task)}/run`, token, { method: 'POST' });
-      setMessage(`${task} started${result.runId ? ` · ${result.runId}` : result.jobId ? ` · ${result.jobId}` : ''}.`);
+      const result = await apiRequest<{ jobId?: string | null; runId?: string; status?: string; queued?: boolean; skipped?: number }>(`/schedules/${encodeURIComponent(task)}/run`, token, { method: 'POST' });
+      setMessage(result.status === 'unavailable'
+        ? `${task} was not queued because Redis is unavailable. Try again when Redis reconnects.`
+        : `${task} started${result.runId ? ` · ${result.runId}` : result.jobId ? ` · ${result.jobId}` : ''}${result.skipped ? ` · ${result.skipped} pending jobs skipped` : ''}.`);
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : `${task} could not be started`);

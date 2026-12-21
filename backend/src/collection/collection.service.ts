@@ -13,6 +13,7 @@ import { SerpApiProvider, SerpSurface } from '../data-sources/serpapi.provider';
 import { SignalObservation, SignalObservationDocument } from './signal-observation.schema';
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
 import { signalRejectionReason } from '../questions/question-quality';
+import { warnRedisUnavailable } from '../security/redis-resilience';
 
 @Injectable()
 export class CollectionService {
@@ -23,8 +24,13 @@ export class CollectionService {
     const runId = idempotencyKey ? createHash('sha256').update(`${workspaceId}:${idempotencyKey}`).digest('hex').slice(0, 40) : randomUUID();
     const existingRun = await this.runs.findOne({ runId }).lean();
     if (existingRun && ['COMPLETED', 'PARTIAL', 'FAILED'].includes(existingRun.status)) return { runId, jobId: `${workspaceId}-${runId}`, status: existingRun.status.toLowerCase(), alreadyProcessed: true };
-    const job = await this.queue.add('collect', { runId, queries, sources, workspaceId }, { jobId: `${workspaceId}-${runId}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
-    return { runId, jobId: job.id, status: await job.getState() };
+    try {
+      const job = await this.queue.add('collect', { runId, queries, sources, workspaceId }, { jobId: `${workspaceId}-${runId}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
+      return { runId, jobId: job.id, status: await job.getState() };
+    } catch (error) {
+      warnRedisUnavailable(this.logger, 'collection was not queued', error);
+      return { runId, jobId: null, status: 'unavailable', queued: false };
+    }
   }
   private canAccessJob(job: { data?: { workspaceId?: string } }) {
     const scope = WorkspaceContext.filter();
@@ -56,8 +62,13 @@ export class CollectionService {
     if (state === 'failed') { await previous.retry('failed'); await this.runs.updateOne({ runId: previous.data.runId ?? jobId }, { $set: { status: 'RUNNING', cancelRequested: false }, $unset: { completedAt: 1 } }); return { jobId, status: 'waiting', resumed: true }; }
     const runId = `${previous.data.runId ?? jobId}-resume-${Date.now()}`;
     const resumedJobId = `${previous.data.workspaceId ?? DEFAULT_WORKSPACE_ID}-${runId}`;
-    const job = await this.queue.add('collect', { ...previous.data, runId }, { jobId: resumedJobId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
-    return { jobId: job.id, status: await job.getState(), resumed: true };
+    try {
+      const job = await this.queue.add('collect', { ...previous.data, runId }, { jobId: resumedJobId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: false });
+      return { jobId: job.id, status: await job.getState(), resumed: true };
+    } catch (error) {
+      warnRedisUnavailable(this.logger, 'collection resume was not queued', error);
+      return { jobId: null, status: 'unavailable', resumed: false };
+    }
   }
   async run(queries: string[], sources: string[], runId: string) {
     const startedAt = new Date();
@@ -142,7 +153,11 @@ export class CollectionService {
             const outcome = await this.signals.updateOne({ $or: identityFilters }, { $setOnInsert: { ...item, sourceUrl: item.sourceUrl ?? item.canonicalUrl, identityKey, contentHash: hash, firstSeenAt: now, processingStatus: ProcessingStatus.PENDING, observationCount: 0, lastSeenAt: now, lastCollectedAt: now, keyword: query, providers: [item.provider] } }, { upsert: true });
             if (outcome.upsertedCount) {
               newRecords++;
-              await this.analysisQueue.add('analyze-signal', { signalId: String(outcome.upsertedId), workspaceId: WorkspaceContext.currentWorkspaceId() }, { jobId: `signal-${WorkspaceContext.currentWorkspaceId()}-${outcome.upsertedId}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 5000 }, removeOnFail: false });
+              try {
+                await this.analysisQueue.add('analyze-signal', { signalId: String(outcome.upsertedId), workspaceId: WorkspaceContext.currentWorkspaceId() }, { jobId: `signal-${WorkspaceContext.currentWorkspaceId()}-${outcome.upsertedId}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 5000 }, removeOnFail: false });
+              } catch (error) {
+                warnRedisUnavailable(this.logger, 'new signals remain pending analysis until the queue is available', error);
+              }
             } else duplicateRecords++;
             await this.signals.updateOne({ $or: identityFilters }, { $set: { sourceUrl: item.sourceUrl ?? item.canonicalUrl, lastSeenAt: now, lastCollectedAt: now }, $addToSet: { providers: item.provider } });
           } catch (error: any) {

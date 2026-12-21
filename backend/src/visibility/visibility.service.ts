@@ -12,6 +12,7 @@ import { VISIBILITY_ANSWER_PROVIDER, VisibilityAnswerProvider } from './visibili
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
 import { LlmProvider } from '../ai/llm-fallback.service';
 import { Types } from 'mongoose';
+import { warnRedisUnavailable } from '../security/redis-resilience';
 
 const BRANDS = ['Pilgrim', 'Mamaearth', 'WOW Skin Science', 'Minimalist', 'Plum', 'The Derma Co'];
 const QUESTIONS = [
@@ -49,10 +50,15 @@ export class VisibilityService {
       return { runId, jobId: `${workspaceId}-${runId}`, status: 'completed', provider: 'groq+sarvam', alreadyProcessed: true };
     }
     const jobId = `${workspaceId}-${runId}`;
-    const existing = await this.queue.getJob(jobId);
-    if (existing) return { runId, jobId: existing.id, status: await existing.getState(), provider: 'groq+sarvam', alreadyQueued: true };
-    const job = await this.queue.add('benchmark', { runId, workspaceId }, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 3000 }, removeOnComplete: { age: 604800, count: 500 }, removeOnFail: false });
-    return { runId, jobId: job.id, status: await job.getState(), provider: 'groq+sarvam' };
+    try {
+      const existing = await this.queue.getJob(jobId);
+      if (existing) return { runId, jobId: existing.id, status: await existing.getState(), provider: 'groq+sarvam', alreadyQueued: true };
+      const job = await this.queue.add('benchmark', { runId, workspaceId }, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 3000 }, removeOnComplete: { age: 604800, count: 500 }, removeOnFail: false });
+      return { runId, jobId: job.id, status: await job.getState(), provider: 'groq+sarvam' };
+    } catch (error) {
+      warnRedisUnavailable(this.logger, 'visibility benchmark was not queued', error);
+      return { runId, jobId: null, status: 'unavailable', provider: 'groq+sarvam' };
+    }
   }
   async jobStatus(id: string) { const job = await this.queue.getJob(id); const scope = WorkspaceContext.filter(); if (!job || (scope && String(job.data.workspaceId ?? DEFAULT_WORKSPACE_ID) !== String(scope.workspaceId))) return null; return { jobId: job.id, status: await job.getState(), progress: job.progress, failedReason: job.failedReason, result: job.returnvalue } }
   async run(runId: string) {
