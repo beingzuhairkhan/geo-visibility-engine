@@ -1,15 +1,17 @@
 import { csvCell, deduplicateShareOfVoiceRows, serializeCsv } from './exports.service';
 
 describe('CSV serialization', () => {
-  it('keeps exactly one row per date model and brand', () => {
+  it('keeps one row per run, model, and brand while retaining same-day runs', () => {
     const deduplicated = deduplicateShareOfVoiceRows([
-      ['2026-12-21', 'groq:model', 'Pilgrim', 1, 5],
-      ['2026-12-21', 'groq:model', 'Pilgrim', 2, 5],
-      ['2026-12-21', 'groq:model', 'Plum', 1, 5],
+      { runId: 'run-a', values: ['2026-12-21', 'groq:model', 'Pilgrim', 1, 5] },
+      { runId: 'run-a', values: ['2026-12-21', 'groq:model', 'Pilgrim', 2, 5] },
+      { runId: 'run-a', values: ['2026-12-21', 'groq:model', 'Plum', 1, 5] },
+      { runId: 'run-b', values: ['2026-12-21', 'groq:model', 'Pilgrim', 1, 5] },
     ]);
     expect(deduplicated).toEqual([
       ['2026-12-21', 'groq:model', 'Pilgrim', 2, 5],
       ['2026-12-21', 'groq:model', 'Plum', 1, 5],
+      ['2026-12-21', 'groq:model', 'Pilgrim', 1, 5],
     ]);
   });
   it.each([

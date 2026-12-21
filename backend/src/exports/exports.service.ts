@@ -26,13 +26,14 @@ export function normalizeBrandMention(value: string) {
 }
 export const csvCell = (value: unknown) => { const string = value === undefined || value === null ? '' : String(value); return /[",\r\n]/.test(string) ? `"${string.replace(/"/g, '""')}"` : string; };
 export const serializeCsv = (header: string[], rows: unknown[][]) => [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
-export const deduplicateShareOfVoiceRows = (rows: unknown[][]) => {
-  const latest = new Map<string, unknown[]>();
+export type ShareOfVoiceExportRow = { runId: string; values: unknown[] };
+export const deduplicateShareOfVoiceRows = (rows: ShareOfVoiceExportRow[]) => {
+  const unique = new Map<string, ShareOfVoiceExportRow>();
   for (const row of rows) {
-    const key = `${String(row[0] ?? '')}:${String(row[1] ?? '')}:${String(row[2] ?? '')}`;
-    latest.set(key, row);
+    const key = `${row.runId}:${String(row.values[1] ?? '')}:${String(row.values[2] ?? '')}`;
+    unique.set(key, row);
   }
-  return [...latest.values()];
+  return [...unique.values()].map(({ values }) => values);
 };
 @Injectable()
 export class ExportsService {
@@ -53,8 +54,7 @@ export class ExportsService {
   }
   async shareOfVoiceCsv() {
     const runs = await this.runs.find({ status: { $in: ['COMPLETED', 'PARTIAL'] } }).sort({ runDate: -1 }).lean();
-    const rows: unknown[][] = [];
-    const latestByDateModel = new Set<string>();
+    const rows: ShareOfVoiceExportRow[] = [];
     const sourceRows: unknown[][] = [];
     for (const run of runs) {
       const results = await this.results.find({ runId: run.runId }).select('modelProvider model brandsMentioned valid citations').lean();
@@ -67,9 +67,6 @@ export class ExportsService {
       }
       for (const provider of providers.values()) {
         const runDate = run.runDate.toISOString().slice(0, 10);
-        const modelKey = `${runDate}:${provider.model}`;
-        if (latestByDateModel.has(modelKey)) continue;
-        latestByDateModel.add(modelKey);
         const validAnswers = provider.answers.filter((answer) => answer.valid);
         if (validAnswers.length < provider.answers.length) {
           this.logger.warn(`${provider.model}: ${validAnswers.length}/${provider.answers.length} benchmark answers were valid for ${runDate}`);
@@ -77,7 +74,7 @@ export class ExportsService {
         for (const brand of BRANDS) {
           const needle = normalizeBrandMention(brand);
           const count = validAnswers.filter((answer) => new Set(answer.brandsMentioned.map(normalizeBrandMention)).has(needle)).length;
-          rows.push([runDate, provider.model, brand, count, validAnswers.length]);
+          rows.push({ runId: run.runId, values: [runDate, provider.model, brand, count, validAnswers.length] });
         }
         for (const result of provider.answers) {
           for (const citation of [...new Set(result.citations ?? [])]) sourceRows.push([runDate, provider.model, citation]);
