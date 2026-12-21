@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { resilientFetch, safeJson } from '../data-sources/resilient-fetch';
 
@@ -27,6 +27,8 @@ type CompletionPayload = {
 
 @Injectable()
 export class LlmFallbackService {
+  private readonly logger = new Logger(LlmFallbackService.name);
+
   constructor(private readonly config: ConfigService) {}
 
   isConfigured(provider: LlmProvider) {
@@ -53,7 +55,9 @@ export class LlmFallbackService {
         ? this.config.get<string>('GROQ_API_KEY')
         : this.config.get<string>('SARVAM_API_KEY');
       if (!key) {
-        failures.push(`${provider}: API key is not configured`);
+        const failure = `${provider}: API key is not configured`;
+        failures.push(failure);
+        this.logger.warn(`${task}: ${failure}`);
         continue;
       }
 
@@ -81,7 +85,7 @@ export class LlmFallbackService {
             ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
             ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
           }),
-          signal: AbortSignal.timeout(Number(this.config.get('GROQ_TIMEOUT_MS') ?? 30000)),
+          signal: AbortSignal.timeout(Number(this.config.get('GROQ_TIMEOUT_MS') ?? 120000)),
         });
         if (!response.ok) {
           const detail = (await response.text()).slice(0, 300);
@@ -103,7 +107,9 @@ export class LlmFallbackService {
           completionTokens: payload.usage?.completion_tokens,
         };
       } catch (error) {
-        failures.push(`${provider} (${model}): ${error instanceof Error ? error.message : String(error)}`);
+        const failure = `${provider} (${model}): ${error instanceof Error ? error.message : String(error)}`;
+        failures.push(failure);
+        this.logger.error(`${task}: ${failure}`);
       }
     }
 

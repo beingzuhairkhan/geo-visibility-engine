@@ -44,7 +44,7 @@ const envSchema = z.object({
   SERPAPI_API_KEY: z.string().optional(),
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
-  GROQ_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+  GROQ_TIMEOUT_MS: z.coerce.number().int().positive().default(120000),
   SARVAM_API_KEY: z.string().optional(),
   SARVAM_MODEL: z.string().default('sarvam-105b'),
   HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),

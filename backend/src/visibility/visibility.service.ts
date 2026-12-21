@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { randomUUID } from 'node:crypto';
@@ -23,6 +23,7 @@ const QUESTIONS = [
 ];
 @Injectable()
 export class VisibilityService {
+  private readonly logger = new Logger(VisibilityService.name);
   constructor(@InjectModel(BenchmarkQuestion.name) private questions: Model<BenchmarkQuestionDocument>, @InjectModel(VisibilityRun.name) private runs: Model<VisibilityRunDocument>, @InjectModel(VisibilityResult.name) private results: Model<any>, @InjectQueue('visibility-queue') private queue: Queue, private config: ConfigService, @Inject(VISIBILITY_ANSWER_PROVIDER) private readonly provider: VisibilityAnswerProvider) {}
   async seedQuestionSet() { for (let i = 0; i < QUESTIONS.length; i++) await this.questions.updateOne({ questionId: `hair-care-v1-${i + 1}` }, { $setOnInsert: { questionId: `hair-care-v1-${i + 1}`, question: QUESTIONS[i], setVersion: 'hair-care-v1', enabled: true } }, { upsert: true }); }
   async enqueue(runId: string = randomUUID()) {
@@ -71,22 +72,29 @@ export class VisibilityService {
       let sarvamError: string | undefined;
 
       try {
-        const answer = await this.provider.answer(item.question);
-        if (answer.provider === 'groq') groqAnswer = answer;
-        else {
-          sarvamAnswer = answer;
-          groqError = 'Groq was unavailable; Sarvam fallback supplied the answer';
-        }
+        groqAnswer = await this.provider.answer(item.question, ['groq']);
       } catch (error) {
         groqError = error instanceof Error ? error.message : String(error);
-        sarvamError = groqError;
+        this.logger.error(`Groq visibility answer failed for ${item.questionId} (${models.groq}): ${groqError}`);
       }
 
-      if (!sarvamAnswer) {
+      try {
+        sarvamAnswer = await this.provider.answer(item.question, ['sarvam']);
+      } catch (error) {
+        sarvamError = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Sarvam visibility answer failed for ${item.questionId} (${models.sarvam}): ${sarvamError}`);
+      }
+
+      if (!groqAnswer && sarvamAnswer) {
+        this.logger.warn(`Groq failed for ${item.questionId}; Sarvam completed the same question as fallback`);
+      } else if (groqAnswer && !sarvamAnswer) {
+        this.logger.warn(`Sarvam failed for ${item.questionId}; retrying the same question with Groq fallback`);
         try {
-          sarvamAnswer = await this.provider.answer(item.question, ['sarvam']);
+          groqAnswer = await this.provider.answer(item.question, ['groq']);
+          groqError = undefined;
         } catch (error) {
-          sarvamError = error instanceof Error ? error.message : String(error);
+          groqError = `${groqError ?? ''}; fallback retry failed: ${error instanceof Error ? error.message : String(error)}`.trim();
+          this.logger.error(`Groq fallback retry failed for ${item.questionId} (${models.groq}): ${groqError}`);
         }
       }
 

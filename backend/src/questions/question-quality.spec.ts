@@ -1,10 +1,17 @@
-import { discussionSourceUrls, directSourceUrls, isHairFallGrowthSignal, isQuestionSupportedBySignal, isValidHairQuestion, normalizedQuestionForGrouping } from './question-quality';
+import { discussionSourceUrls, directSourceUrls, isHairFallGrowthSignal, isQuestionSupportedBySignal, isValidHairQuestion, normalizedQuestionForGrouping, signalRejectionReason } from './question-quality';
 
 describe('question quality', () => {
   it('rejects generic and unrelated signals before grouping', () => {
     expect(isHairFallGrowthSignal('What should I do with my life?')).toBe(false);
     expect(isHairFallGrowthSignal('A subreddit discussion about hair fall and shedding')).toBe(true);
     expect(isHairFallGrowthSignal('Best shampoo for hair fall and scalp care')).toBe(true);
+  });
+
+  it('skips non-discussion pages and clinic or transplant material', () => {
+    expect(signalRejectionReason('Hair fall questions', 'https://www.reddit.com/r/HaircareScience/')).toMatch(/discussion thread/);
+    expect(signalRejectionReason('Hair fall treatment at a clinic', 'https://www.reddit.com/r/Haircare/comments/abc/')).toMatch(/Clinic or transplant/);
+    expect(signalRejectionReason('Hair fall serum', 'https://www.exampleclinic.com/product')).toMatch(/discussion thread/);
+    expect(signalRejectionReason('Hair fall question', 'https://www.reddit.com/r/HaircareScience/comments/abc/thread/')).toBeUndefined();
   });
   it('only accepts hair questions supported by matching evidence concepts', () => {
     expect(isQuestionSupportedBySignal('How do I reduce hair fall?', 'My hair has been shedding a lot')).toBe(true);

@@ -37,6 +37,13 @@ export function isHairFallGrowthSignal(text: string) {
   return hairTopic && hairConcern;
 }
 
+export function signalRejectionReason(text: string, sourceUrl?: string) {
+  if (!isHairFallGrowthSignal(text)) return 'Not relevant to hair fall or hair growth';
+  if (!sourceUrl || !discussionSourceUrls([sourceUrl]).length) return 'Not a direct Reddit or Quora discussion thread';
+  if (/\b(?:clinic|transplant|surgeon)\b/i.test(`${text} ${sourceUrl}`)) return 'Clinic or transplant content is out of scope';
+  return undefined;
+}
+
 export function normalizedQuestionForGrouping(question: string) {
   const normalized = question
     .normalize('NFKC')

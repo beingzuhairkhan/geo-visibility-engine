@@ -34,14 +34,25 @@ export class SerpApiProvider {
     if (surface === 'amazon') params.set('amazon_domain', 'amazon.in');
     if (surface === 'google_news') params.set('tbm', 'nws');
     const timeoutMs = options.timeoutMs ?? Number(this.config.get('HTTP_TIMEOUT_MS') ?? 15000);
-    const response = await resilientFetch('serpapi', `https://serpapi.com/search.json?${params}`, { signal: AbortSignal.timeout(timeoutMs) });
-    if (response.status === 429 || response.status >= 500) throw new ServiceUnavailableException(`SerpApi transient HTTP ${response.status}`);
-    if (!response.ok) { this.logger.warn(`SerpApi returned HTTP ${response.status} for ${surface}`); throw new ServiceUnavailableException(`SerpApi request rejected with HTTP ${response.status}`); }
+    let response: Response;
+    try {
+      response = await resilientFetch('serpapi', `https://serpapi.com/search.json?${params}`, { signal: AbortSignal.timeout(timeoutMs) });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      this.logger.error(`SerpApi request failed for ${surface} query "${query}": ${detail}`);
+      throw error;
+    }
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 300);
+      this.logger.error(`SerpApi HTTP ${response.status} for ${surface} query "${query}": ${detail}`);
+      if (response.status === 429 || response.status >= 500) throw new ServiceUnavailableException(`SerpApi transient HTTP ${response.status}: ${detail}`);
+      throw new ServiceUnavailableException(`SerpApi request rejected with HTTP ${response.status}: ${detail}`);
+    }
     const payload = await safeJson<RecordValue>(response);
     if (typeof payload.error === 'string') throw new ServiceUnavailableException(`SerpApi error: ${payload.error.slice(0, 240)}`);
     const rows = this.rows(surface, payload);
     const contentType = surface === 'amazon' ? 'commerce_search_result' : surface === 'youtube' ? 'video_search_result' : surface.startsWith('instagram_') ? 'public_instagram_result' : 'search_result';
-    return rows.flatMap((row) => {
+    const results = rows.flatMap((row) => {
       const shortcode = typeof row.shortcode === 'string' ? row.shortcode : undefined;
       const owner = row.owner && typeof row.owner === 'object' ? row.owner as RecordValue : undefined;
       const username = typeof owner?.username === 'string' ? owner.username : query;
@@ -65,6 +76,8 @@ export class SerpApiProvider {
       const sourceUrlWithPostSlash = shortcode ? canonicalUrl.replace(/\/?$/, '/') : canonicalUrl;
       return [{ sourcePlatform, provider: 'serpapi', collectionMethod: surface, sourceUrl: sourceUrlWithPostSlash, canonicalUrl: sourceUrlWithPostSlash, externalId, title, snippet, keyword: query, contentType: contentType as NormalizedSourceResult['contentType'], publishedAt: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : undefined, metadata: { engine: surface, position: row.position, dataNature: surface === 'amazon' ? 'product_listing' : surface === 'youtube' ? 'video_search_no_comments' : surface === 'instagram_popular' ? 'instagram_popular_results' : surface === 'instagram_profile' ? 'public_profile_posts_first_page' : undefined } }];
     }).slice(0, Math.min(Math.max(options.limit ?? 10, 1), 100));
+    this.logger.log(`SerpApi ${surface} query "${query}" returned ${rows.length} raw and ${results.length} normalized results`);
+    return results;
   }
   private rows(surface: SerpSurface, payload: RecordValue): RecordValue[] {
     if (surface === 'instagram_profile') {

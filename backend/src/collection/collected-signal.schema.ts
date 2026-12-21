@@ -10,6 +10,7 @@ export class CollectedSignal {
   @Prop({ type: Types.ObjectId, ref: 'Workspace', required: true, index: true }) workspaceId: Types.ObjectId;
   @Prop({ required: true, index: true }) sourcePlatform: string;
   @Prop({ required: true, index: true }) provider: string;
+  @Prop({ type: [String], default: [] }) providers: string[];
   @Prop({ required: true, index: true }) collectionMethod: string;
   @Prop() sourceUrl?: string;
   @Prop({ index: true }) canonicalUrl?: string;

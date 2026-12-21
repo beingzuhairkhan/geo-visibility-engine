@@ -6,6 +6,8 @@ import { Protected, useAuth } from '../auth';
 
 type Signal = {
   _id: string;
+  provider?: string;
+  providers?: string[];
   sourcePlatform?: string;
   sourceUrl?: string;
   title?: string;
@@ -41,7 +43,7 @@ function Signals() {
   useEffect(() => { void load(); }, [load]);
 
   const filtered = useMemo(() => items.filter((item) => [
-    item.title, item.snippet, item.keyword, item.sourcePlatform, item.sourceUrl,
+    item.title, item.snippet, item.keyword, item.provider, ...(item.providers ?? []), item.sourcePlatform, item.sourceUrl,
   ].some((value) => value?.toLowerCase().includes(search.trim().toLowerCase()))), [items, search]);
   const failed = filtered.filter((item) => /fail|error/i.test(item.processingStatus ?? ''));
   const healthy = filtered.filter((item) => !/fail|error/i.test(item.processingStatus ?? ''));
@@ -49,8 +51,9 @@ function Signals() {
 
   function signalTable(rows: Signal[]) {
     return <div className="table-wrap"><table><thead><tr>
-      <th>Source</th><th>Title</th><th>URL</th><th>Date</th><th>Status</th>
+      <th>Provider</th><th>Source</th><th>Title</th><th>URL</th><th>Date</th><th>Status</th>
     </tr></thead><tbody>{rows.map((item) => <tr key={item._id}>
+      <td>{(item.providers?.length ? item.providers : [item.provider]).filter(Boolean).join(', ') || '—'}</td>
       <td>{item.sourcePlatform ?? '—'}</td>
       <td className="truncate" title={item.title ?? item.snippet}>{item.title ?? item.snippet ?? 'Untitled signal'}</td>
       <td><SourceLink url={item.sourceUrl} label="Open source discussion" /></td>

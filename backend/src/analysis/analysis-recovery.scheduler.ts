@@ -7,6 +7,7 @@ import { Model } from 'mongoose';
 import { CronJob } from 'cron';
 import { CollectedSignal, CollectedSignalDocument, ProcessingStatus } from '../collection/collected-signal.schema';
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
+import { signalRejectionReason } from '../questions/question-quality';
 
 @Injectable()
 export class AnalysisRecoveryScheduler implements OnModuleInit {
@@ -30,22 +31,34 @@ export class AnalysisRecoveryScheduler implements OnModuleInit {
     this.recovering = true;
     let recovered = 0;
     try {
-      const expired = await this.signals.collection.find({ processingStatus: ProcessingStatus.PROCESSING, leaseExpiresAt: { $lte: new Date() } }, { projection: { _id: 1, workspaceId: 1 } }).limit(250).toArray();
-      for (const signal of expired) {
+      const now = new Date();
+      const pendingRecovery = await this.signals.collection.find({
+        $or: [
+          { processingStatus: ProcessingStatus.FAILED },
+          { processingStatus: ProcessingStatus.PROCESSING, $or: [{ leaseExpiresAt: { $lte: now } }, { leaseExpiresAt: { $exists: false } }] },
+        ],
+      }, { projection: { _id: 1, workspaceId: 1, processingStatus: 1, leaseExpiresAt: 1, title: 1, snippet: 1, keyword: 1, sourceUrl: 1, canonicalUrl: 1 } }).limit(250).toArray();
+      for (const signal of pendingRecovery) {
         const workspaceId = String(signal.workspaceId ?? DEFAULT_WORKSPACE_ID);
         await WorkspaceContext.runWorkspace(workspaceId, async () => {
         const id = String(signal._id);
-        const claimed = await this.signals.updateOne({ _id: signal._id, processingStatus: ProcessingStatus.PROCESSING, leaseExpiresAt: { $lte: new Date() } }, { $set: { processingStatus: ProcessingStatus.RETRYING }, $unset: { workerId: 1, lockedAt: 1, leaseExpiresAt: 1 } });
+        const reason = signalRejectionReason(`${signal.title ?? ''} ${signal.snippet ?? ''} ${signal.keyword ?? ''}`, signal.sourceUrl ?? signal.canonicalUrl);
+        const statusFilter = signal.processingStatus === ProcessingStatus.FAILED
+          ? { processingStatus: ProcessingStatus.FAILED }
+          : { processingStatus: ProcessingStatus.PROCESSING, $or: [{ leaseExpiresAt: { $lte: now } }, { leaseExpiresAt: { $exists: false } }] };
+        if (reason) {
+          await this.signals.updateOne({ _id: signal._id, ...statusFilter }, { $set: { processingStatus: ProcessingStatus.SKIPPED, rejectionReason: reason, rejectedAt: now }, $unset: { workerId: 1, lockedAt: 1, leaseExpiresAt: 1 } });
+          return;
+        }
+        const claimed = await this.signals.updateOne({ _id: signal._id, ...statusFilter }, { $set: { processingStatus: ProcessingStatus.RETRYING }, $unset: { workerId: 1, lockedAt: 1, leaseExpiresAt: 1 } });
         if (!claimed.modifiedCount) return;
-        const jobId = `signal-${workspaceId}-${id}`;
-        const existing = await this.queue.getJob(jobId) ?? (workspaceId === DEFAULT_WORKSPACE_ID ? await this.queue.getJob(`signal-${id}`) : undefined);
-        if (existing) {
-          const state = await existing.getState();
-          if (state === 'failed') { await existing.retry('failed'); recovered++; }
-          else if (state === 'completed') { await this.queue.add('analyze-signal', { signalId: id, workspaceId }, { jobId: `${jobId}-recovery-${Date.now()}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 } }); recovered++; }
-        } else {
+        const jobId = `signal-${workspaceId}-${id}-recovery-${Date.now()}`;
+        try {
           await this.queue.add('analyze-signal', { signalId: id, workspaceId }, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 5000 }, removeOnFail: false });
           recovered++;
+        } catch (error) {
+          await this.signals.updateOne({ _id: signal._id, processingStatus: ProcessingStatus.RETRYING }, { $set: { processingStatus: ProcessingStatus.FAILED } });
+          throw error;
         }
         });
       }
@@ -61,7 +74,7 @@ export class AnalysisRecoveryScheduler implements OnModuleInit {
 
   async retryFailed(limit = 500): Promise<{ selected: number; queued: number; skipped: number; errors: string[] }> {
     const failed = await this.signals.find({ processingStatus: ProcessingStatus.FAILED })
-      .select('_id workspaceId')
+      .select('_id workspaceId title snippet keyword sourceUrl canonicalUrl')
       .sort({ updatedAt: 1 })
       .limit(Math.min(Math.max(Math.floor(limit) || 500, 1), 500))
       .lean();
@@ -73,6 +86,15 @@ export class AnalysisRecoveryScheduler implements OnModuleInit {
       const workspaceId = String(signal.workspaceId ?? DEFAULT_WORKSPACE_ID);
       try {
         await WorkspaceContext.runWorkspace(workspaceId, async () => {
+          const reason = signalRejectionReason(`${signal.title ?? ''} ${signal.snippet ?? ''} ${signal.keyword ?? ''}`, signal.sourceUrl ?? signal.canonicalUrl);
+          if (reason) {
+            const rejected = await this.signals.updateOne(
+              { _id: signal._id, processingStatus: ProcessingStatus.FAILED },
+              { $set: { processingStatus: ProcessingStatus.SKIPPED, rejectionReason: reason, rejectedAt: new Date() }, $unset: { workerId: 1, lockedAt: 1, leaseExpiresAt: 1 } },
+            );
+            if (rejected.modifiedCount) skipped++;
+            return;
+          }
           const claimed = await this.signals.updateOne(
             { _id: signal._id, processingStatus: ProcessingStatus.FAILED },
             { $set: { processingStatus: ProcessingStatus.RETRYING } },

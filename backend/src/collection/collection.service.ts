@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { randomUUID } from 'node:crypto';
@@ -12,10 +12,11 @@ import { SerperIndexedSearchProvider } from '../data-sources/serper.provider';
 import { SerpApiProvider, SerpSurface } from '../data-sources/serpapi.provider';
 import { SignalObservation, SignalObservationDocument } from './signal-observation.schema';
 import { DEFAULT_WORKSPACE_ID, WorkspaceContext } from '../auth/workspace-scope';
-import { isHairFallGrowthSignal } from '../questions/question-quality';
+import { signalRejectionReason } from '../questions/question-quality';
 
 @Injectable()
 export class CollectionService {
+  private readonly logger = new Logger(CollectionService.name);
   constructor(@InjectModel(CollectedSignal.name) private signals: Model<CollectedSignalDocument>, @InjectModel(CollectionRun.name) private runs: Model<CollectionRunDocument>, @InjectModel(SignalObservation.name) private observations: Model<SignalObservationDocument>, private serper: SerperIndexedSearchProvider, private serpapi: SerpApiProvider, @InjectQueue('collection-queue') private queue: Queue, @InjectQueue('analysis-queue') private analysisQueue: Queue) {}
   async enqueue(queries: string[], sources: string[], idempotencyKey?: string) {
     const workspaceId = WorkspaceContext.currentWorkspaceId();
@@ -29,7 +30,7 @@ export class CollectionService {
     const scope = WorkspaceContext.filter();
     return !scope || String(job.data?.workspaceId ?? DEFAULT_WORKSPACE_ID) === String(scope.workspaceId);
   }
-  async jobStatus(jobId: string) { const job = await this.queue.getJob(jobId); if (!job || !this.canAccessJob(job)) return null; return { jobId: job.id, status: await job.getState(), progress: job.progress, failedReason: job.failedReason }; }
+  async jobStatus(jobId: string) { const job = await this.queue.getJob(jobId); if (!job || !this.canAccessJob(job)) return null; return { jobId: job.id, status: await job.getState(), progress: job.progress, failedReason: job.failedReason, result: job.returnvalue }; }
   async listJobs(page = 1, limit = 25, state = 'active') {
     const allowed = ['active', 'waiting', 'completed', 'failed', 'delayed', 'paused']; const safeState = allowed.includes(state) ? state : 'active';
     const safePage = Math.min(100000, Math.max(1, Math.floor(page) || 1)); const safeLimit = Math.min(100, Math.max(1, Math.floor(limit) || 25));
@@ -62,13 +63,15 @@ export class CollectionService {
     const startedAt = new Date();
     const run = await this.runs.findOneAndUpdate({ runId }, { $set: { startedAt, status: 'RUNNING', queries, sourcesAttempted: sources, errors: [], recordsCollected: 0, newRecords: 0, duplicateRecords: 0 } }, { upsert: true, new: true, setDefaultsOnInsert: true });
     let recordsCollected = 0, newRecords = 0, duplicateRecords = 0; const errors: string[] = [];
-    const stored = await this.signals.find({ processingStatus: { $ne: ProcessingStatus.SKIPPED } }).select('title snippet keyword').lean();
+    const stored = await this.signals.find({ processingStatus: { $ne: ProcessingStatus.SKIPPED } }).select('title snippet keyword sourceUrl canonicalUrl').lean();
     for (const signal of stored) {
       const text = `${signal.title ?? ''} ${signal.snippet ?? ''} ${signal.keyword ?? ''}`;
-      if (!isHairFallGrowthSignal(text)) {
-        await this.signals.updateOne({ _id: (signal as any)._id }, { $set: { processingStatus: 'SKIPPED', rejectionReason: 'Not relevant to hair fall or hair growth', rejectedAt: startedAt } });
+      const rejectionReason = signalRejectionReason(text, signal.sourceUrl ?? signal.canonicalUrl);
+      if (rejectionReason) {
+        await this.signals.updateOne({ _id: (signal as any)._id }, { $set: { processingStatus: ProcessingStatus.SKIPPED, rejectionReason, rejectedAt: startedAt }, $unset: { workerId: 1, lockedAt: 1, leaseExpiresAt: 1 } });
       }
     }
+    const providerResults: Record<string, number> = {};
     for (const query of queries) {
       if ((await this.runs.exists({ runId, cancelRequested: true }))) { await this.runs.updateOne({ runId }, { $set: { status: 'CANCELLED', completedAt: new Date(), cancelRequested: false, recordsCollected, newRecords, duplicateRecords, errors } }); return { runId, status: 'CANCELLED', recordsCollected, newRecords, duplicateRecords, errors }; }
       for (const source of sources) try {
@@ -89,16 +92,32 @@ export class CollectionService {
           continue;
         }
         const serpApiSurface: SerpSurface = source === 'serpapi' ? 'google' : source as SerpSurface;
-        const results = source === 'serper' ? await this.serper.search(query) : await this.serpapi.search(serpApiSurface, query); recordsCollected += results.length;
+        let results;
+        if (source === 'serper') {
+          results = await this.serper.search(query);
+        } else if (source === 'serpapi') {
+          try {
+            results = await this.serpapi.search(serpApiSurface, query);
+          } catch (firstError) {
+            this.logger.error(`SerpApi search failed for "${query}" (attempt 1/2): ${firstError instanceof Error ? firstError.message : String(firstError)}`);
+            results = await this.serpapi.search(serpApiSurface, query);
+          }
+        } else {
+          results = await this.serpapi.search(serpApiSurface, query);
+        }
+        recordsCollected += results.length;
+        providerResults[source] = (providerResults[source] ?? 0) + results.length;
+        this.logger.log(`${source} returned ${results.length} results for "${query}"`);
         for (const item of results) {
           const now = new Date();
-          if (!item.sourceUrl || !isHairFallGrowthSignal(`${item.title ?? ''} ${item.snippet ?? ''} ${query}`)) {
+          const rejectionReason = signalRejectionReason(`${item.title ?? ''} ${item.snippet ?? ''} ${query}`, item.sourceUrl ?? item.canonicalUrl);
+          if (rejectionReason) {
             const rejectedHash = contentHash(item.title, undefined, item.snippet);
             const rejectedKey = stableSignalKey(item.sourcePlatform, item.externalId, item.canonicalUrl, `${rejectedHash}:${item.provider}`);
             await this.signals.updateOne({ identityKey: rejectedKey }, {
-              $setOnInsert: { ...item, identityKey: rejectedKey, contentHash: rejectedHash, firstSeenAt: now, lastSeenAt: now, lastCollectedAt: now, keyword: query, observationCount: 0, processingStatus: 'SKIPPED', rejectionReason: item.sourceUrl ? 'Not relevant to hair fall or hair growth' : 'Missing direct source URL', rejectedAt: now },
+              $setOnInsert: { ...item, sourceUrl: item.sourceUrl ?? item.canonicalUrl, identityKey: rejectedKey, contentHash: rejectedHash, firstSeenAt: now, lastSeenAt: now, lastCollectedAt: now, keyword: query, observationCount: 0, processingStatus: ProcessingStatus.SKIPPED, rejectionReason, rejectedAt: now },
             }, { upsert: true });
-            duplicateRecords++;
+            await this.signals.updateOne({ identityKey: rejectedKey }, { $set: { processingStatus: ProcessingStatus.SKIPPED, rejectionReason, rejectedAt: now }, $addToSet: { providers: item.provider } });
             continue;
           }
           const hash = contentHash(item.title, undefined, item.snippet);
@@ -120,13 +139,14 @@ export class CollectionService {
           }
           let observationIdentityKey = identityKey;
           try {
-            const outcome = await this.signals.updateOne({ $or: identityFilters }, { $setOnInsert: { ...item, identityKey, contentHash: hash, firstSeenAt: now, processingStatus: 'PENDING', observationCount: 0, lastSeenAt: now, lastCollectedAt: now, keyword: query } }, { upsert: true });
+            const outcome = await this.signals.updateOne({ $or: identityFilters }, { $setOnInsert: { ...item, sourceUrl: item.sourceUrl ?? item.canonicalUrl, identityKey, contentHash: hash, firstSeenAt: now, processingStatus: ProcessingStatus.PENDING, observationCount: 0, lastSeenAt: now, lastCollectedAt: now, keyword: query, providers: [item.provider] } }, { upsert: true });
             if (outcome.upsertedCount) {
               newRecords++;
               await this.analysisQueue.add('analyze-signal', { signalId: String(outcome.upsertedId), workspaceId: WorkspaceContext.currentWorkspaceId() }, { jobId: `signal-${WorkspaceContext.currentWorkspaceId()}-${outcome.upsertedId}`, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 5000 }, removeOnFail: false });
             } else duplicateRecords++;
+            await this.signals.updateOne({ $or: identityFilters }, { $set: { sourceUrl: item.sourceUrl ?? item.canonicalUrl, lastSeenAt: now, lastCollectedAt: now }, $addToSet: { providers: item.provider } });
           } catch (error: any) {
-            if (error?.code === 11000) { duplicateRecords++; await this.signals.updateOne({ $or: identityFilters }, { $set: { lastSeenAt: now, lastCollectedAt: now } }); }
+            if (error?.code === 11000) { duplicateRecords++; await this.signals.updateOne({ $or: identityFilters }, { $set: { sourceUrl: item.sourceUrl ?? item.canonicalUrl, lastSeenAt: now, lastCollectedAt: now }, $addToSet: { providers: item.provider } }); }
             else throw error;
           }
           const persistedSignal = await this.signals.findOne({ $or: identityFilters }).select('identityKey').lean();
@@ -137,14 +157,18 @@ export class CollectionService {
             await this.signals.updateOne({ identityKey: observationIdentityKey }, { $set: { observationCount } });
           } catch (error: any) { if (error?.code !== 11000) throw error; }
         }
-      } catch (error: any) { errors.push(`${source}/${query}: ${error?.message ?? 'provider error'}`); }
+      } catch (error: any) {
+        const detail = error instanceof Error ? error.message : String(error ?? 'provider error');
+        errors.push(`${source}/${query}: ${detail}`);
+        this.logger.error(`${source} search failed for "${query}": ${detail}`);
+      }
     }
     if (await this.runs.exists({ runId, cancelRequested: true })) { await this.runs.updateOne({ _id: run._id }, { $set: { status: 'CANCELLED', completedAt: new Date(), cancelRequested: false, recordsCollected, newRecords, duplicateRecords, errors } }); return { runId, status: 'CANCELLED', recordsCollected, newRecords, duplicateRecords, errors }; }
     const status = errors.length === 0 ? 'COMPLETED' : (recordsCollected > 0 ? 'PARTIAL' : 'FAILED');
     await this.runs.updateOne({ _id: run._id }, { $set: { status, completedAt: new Date(), recordsCollected, newRecords, duplicateRecords, errors } });
     if (status === 'FAILED') throw new Error(errors.join('; ') || 'All collection queries failed');
-    return { runId, status, recordsCollected, newRecords, duplicateRecords, errors };
+    return { runId, status, recordsCollected, newRecords, duplicateRecords, providerResults, errors };
   }
-  async listSignals(page = 1, limit = 25) { const safePage = Math.min(Math.max(Math.floor(page) || 1, 1), 100000); const safeLimit = Math.min(Math.max(Math.floor(limit) || 25, 1), 100); const [items, total] = await Promise.all([this.signals.find().sort({ lastSeenAt: -1 }).skip((safePage - 1) * safeLimit).limit(safeLimit).lean(), this.signals.countDocuments()]); return { items, total, page: safePage, limit: safeLimit }; }
+  async listSignals(page = 1, limit = 25) { const safePage = Math.min(Math.max(Math.floor(page) || 1, 1), 100000); const safeLimit = Math.min(Math.max(Math.floor(limit) || 25, 1), 100); const [signals, total] = await Promise.all([this.signals.find().sort({ lastSeenAt: -1 }).skip((safePage - 1) * safeLimit).limit(safeLimit).lean(), this.signals.countDocuments()]); const items = signals.map((signal) => ({ ...signal, sourceUrl: signal.sourceUrl ?? signal.canonicalUrl, providers: signal.providers?.length ? signal.providers : [signal.provider] })); return { items, total, page: safePage, limit: safeLimit }; }
   async listRuns(page = 1, limit = 25) { const safePage = Math.min(Math.max(Math.floor(page) || 1, 1), 100000); const safeLimit = Math.min(Math.max(Math.floor(limit) || 25, 1), 100); const [items, total] = await Promise.all([this.runs.find().sort({ startedAt: -1 }).skip((safePage - 1) * safeLimit).limit(safeLimit).lean(), this.runs.countDocuments()]); return { items, total, page: safePage, limit: safeLimit }; }
 }
