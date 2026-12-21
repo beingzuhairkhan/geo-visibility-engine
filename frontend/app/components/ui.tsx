@@ -164,13 +164,19 @@ export async function apiRequest<T>(path: string, token: string, options: { meth
 
 function inlineMarkdown(text: string) {
   const nodes: ReactNode[] = [];
-  const matcher = /\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g;
+  const matcher = /\[([^\]]+)\]\((https:\/\/[^)\s]+)\)|\*\*(.+?)\*\*|\*([^*]+)\*/g;
   let start = 0;
   let match: RegExpExecArray | null;
   let index = 0;
   while ((match = matcher.exec(text))) {
     if (match.index > start) nodes.push(text.slice(start, match.index));
-    nodes.push(<a href={match[2]} key={`link-${index}`} target="_blank" rel="noreferrer">{match[1]}</a>);
+    if (match[1] && match[2]) {
+      nodes.push(<a href={match[2]} key={`link-${index}`} target="_blank" rel="noreferrer">{match[1]}</a>);
+    } else if (match[3]) {
+      nodes.push(<strong key={`strong-${index}`}>{match[3]}</strong>);
+    } else if (match[4]) {
+      nodes.push(<em key={`em-${index}`}>{match[4]}</em>);
+    }
     start = matcher.lastIndex;
     index++;
   }
@@ -182,6 +188,7 @@ export function MarkdownPreview({ markdown }: { markdown: string }) {
   return <div className="markdown-preview">
     {markdown.split(/\r?\n/).map((line, index) => {
       if (!line.trim()) return <div className="markdown-gap" key={index} />;
+      if (/^(?:-{3,}|_{3,}|\*{3,})$/.test(line.trim())) return <hr key={index} />;
       if (line.startsWith('### ')) return <h4 key={index}>{inlineMarkdown(line.slice(4))}</h4>;
       if (line.startsWith('## ')) return <h3 key={index}>{inlineMarkdown(line.slice(3))}</h3>;
       if (line.startsWith('# ')) return <h2 key={index}>{inlineMarkdown(line.slice(2))}</h2>;
