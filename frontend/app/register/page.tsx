@@ -29,6 +29,7 @@ export default function RegisterPage() {
   return <main className="login-shell"><form className="login-card" onSubmit={submit}>
     <div className="brand">pilgrim<span> / visibility</span></div>
     <p className="eyebrow">NEW WORKSPACE</p><h1>Create account</h1>
+    <p className="notice" role="note">Note: The backend runs on Render's free tier and may be asleep between visits. The first request can take a few seconds while it wakes up.</p>
     <label>Name<input required minLength={2} name="name" autoComplete="name" /></label>
     <label>Email<input required type="email" name="email" autoComplete="email" /></label>
     <label>Password<input required minLength={12} type="password" name="password" autoComplete="new-password" /></label>
